@@ -10,8 +10,8 @@ jobs:
     name: Frontend (tsc + vite)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -21,8 +21,11 @@ jobs:
   rust:
     name: Rust (clippy)
     runs-on: windows-latest
+    permissions:
+      contents: read
+      issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -32,3 +35,25 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets
         working-directory: src-tauri
+      - name: Report errors to issue
+        if: failure()
+        working-directory: src-tauri
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "Failed commit: $(git log -1 --format=%s)"
+            echo ""
+            echo '```text'
+            cargo clippy --all-targets 2>&1 | tail -100
+            echo '```'
+          } > body.md
+          jq -n --arg t "CI errors @ ${GITHUB_SHA::7}" --rawfile b body.md \
+            '{title: $t, body: $b}' > payload.json
+          curl -s -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/issues" \
+            -d @payload.json | grep -E '"(html_url|number)"' | head -2
