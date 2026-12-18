@@ -1,0 +1,71 @@
+pub mod anthropic;
+pub mod openai;
+
+use crate::models::{Message, ProviderConfig};
+use crate::tools::ToolDef;
+use tokio::sync::mpsc::Sender;
+
+/// Normalized streaming events, provider-agnostic.
+#[derive(Debug, Clone)]
+pub enum StreamEvent {
+    TextDelta(String),
+    ToolUseStart { index: usize, id: String, name: String },
+    ToolUseDelta { index: usize, json_fragment: String },
+    ToolUseEnd { index: usize },
+    Done,
+    Error(String),
+}
+
+pub async fn stream_chat(
+    cfg: ProviderConfig,
+    model: String,
+    system: String,
+    messages: Vec<Message>,
+    tools: Vec<ToolDef>,
+    tx: Sender<StreamEvent>,
+) {
+    let result = match cfg.kind {
+        crate::models::ProviderKind::Anthropic => {
+            anthropic::stream(&cfg, &model, &system, &messages, &tools, &tx).await
+        }
+        crate::models::ProviderKind::Openai => {
+            openai::stream(&cfg, &model, &system, &messages, &tools, &tx).await
+        }
+    };
+    if let Err(e) = result {
+        let _ = tx.send(StreamEvent::Error(e)).await;
+    }
+}
+
+/// Accumulates raw bytes and yields complete SSE `data:` payload strings.
+pub struct SseBuffer {
+    buf: String,
+}
+
+impl SseBuffer {
+    pub fn new() -> Self {
+        SseBuffer { buf: String::new() }
+    }
+
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
+        self.buf.push_str(&String::from_utf8_lossy(chunk));
+        let mut out = Vec::new();
+        while let Some(pos) = self.buf.find("\n\n") {
+            let event: String = self.buf.drain(..pos + 2).collect();
+            for line in event.lines() {
+                let line = line.trim();
+                if let Some(data) = line.strip_prefix("data:") {
+                    out.push(data.trim_start().to_string());
+                }
+            }
+        }
+        out
+    }
+}
+
+fn http_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| format!("http client: {e}"))
+}
