@@ -13,6 +13,18 @@ import type {
 } from "./types";
 import { detectLang, persistLang, type Lang } from "./i18n";
 
+export type Theme = "light" | "dark";
+
+function detectTheme(): Theme {
+  try {
+    const saved = localStorage.getItem("bytw.theme");
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    /* ignore */
+  }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
 export interface StreamTool {
   id: string;
   name: string;
@@ -45,6 +57,8 @@ interface Store {
   booted: boolean;
   lang: Lang;
   toggleLang: () => void;
+  theme: Theme;
+  toggleTheme: () => void;
 
   init: () => Promise<void>;
   refreshSettings: () => Promise<void>;
@@ -78,11 +92,22 @@ export const useStore = create<Store>()((set, get) => ({
   lastError: null,
   booted: false,
   lang: detectLang(),
+  theme: detectTheme(),
 
   toggleLang: () => {
     const lang: Lang = get().lang === "vi" ? "en" : "vi";
     persistLang(lang);
     set({ lang });
+  },
+
+  toggleTheme: () => {
+    const theme: Theme = get().theme === "light" ? "dark" : "light";
+    try {
+      localStorage.setItem("bytw.theme", theme);
+    } catch {
+      /* ignore */
+    }
+    set({ theme });
   },
 
   init: async () => {

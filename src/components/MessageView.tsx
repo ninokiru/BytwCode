@@ -1,4 +1,3 @@
-import { useT } from "../store";
 import type { Block, Message } from "../types";
 import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
@@ -6,7 +5,6 @@ import { ToolCard } from "./ToolCard";
 export type ToolResults = Record<string, { output: string; isError: boolean }>;
 
 export function MessageView({ message, results }: { message: Message; results: ToolResults }) {
-  const t = useT();
   if (message.role === "user") {
     const text = message.blocks
       .filter((b): b is Extract<Block, { type: "text" }> => b.type === "text")
@@ -15,15 +13,17 @@ export function MessageView({ message, results }: { message: Message; results: T
     if (!text) return null;
     return (
       <div className="msg user">
-        <div className="msg-label">{t.you}</div>
-        <div className="msg-user-body">{text}</div>
+        <div className="user-bubble">{text}</div>
       </div>
     );
   }
 
   return (
     <div className="msg assistant">
-      <div className="msg-label">BytwCode</div>
+      <div className="assistant-head">
+        <span className="avatar">⌘</span>
+        <span className="assistant-name">BytwCode</span>
+      </div>
       <div className="msg-assistant-body">
         {message.blocks.map((b, i) => {
           if (b.type === "text") {

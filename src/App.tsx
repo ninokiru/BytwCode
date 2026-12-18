@@ -11,10 +11,15 @@ export default function App() {
   const permissionReq = useStore((s) => s.permissionReq);
   const settingsOpen = useStore((s) => s.settingsOpen);
   const lastError = useStore((s) => s.lastError);
+  const theme = useStore((s) => s.theme);
 
   useEffect(() => {
     void init();
   }, [init]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   return (
     <div className="app">

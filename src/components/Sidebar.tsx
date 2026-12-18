@@ -11,6 +11,8 @@ export function Sidebar() {
   const openSettings = useStore((s) => s.openSettings);
   const lang = useStore((s) => s.lang);
   const toggleLang = useStore((s) => s.toggleLang);
+  const theme = useStore((s) => s.theme);
+  const toggleTheme = useStore((s) => s.toggleTheme);
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   return (
@@ -57,11 +59,10 @@ export function Sidebar() {
         <button className="sidebar-settings" onClick={openSettings}>
           ⚙ {t.settings}
         </button>
-        <button
-          className="lang-toggle"
-          title={t.language}
-          onClick={toggleLang}
-        >
+        <button className="icon-btn small" title={t.theme} onClick={toggleTheme}>
+          {theme === "light" ? "🌙" : "☀️"}
+        </button>
+        <button className="lang-toggle" title={t.language} onClick={toggleLang}>
           <span className={lang === "en" ? "on" : ""}>EN</span>
           <span className="sep">·</span>
           <span className={lang === "vi" ? "on" : ""}>VI</span>

@@ -44,6 +44,13 @@ const en = {
   copy: "Copy",
   copied: "Copied!",
   language: "Language",
+  theme: "Theme",
+  greeting: "What can I help with?",
+  pickFolderFirst: "Pick a project folder to start",
+  chip1: "Summarize this codebase",
+  chip2: "Write a README",
+  chip3: "Find potential bugs",
+  chip4: "Write unit tests",
   welcomePick: "Welcome — what can I build for you today?",
 };
 
@@ -91,6 +98,13 @@ const vi: { [K in keyof typeof en]: string } = {
   copy: "Sao chép",
   copied: "Đã sao chép!",
   language: "Ngôn ngữ",
+  theme: "Giao diện",
+  greeting: "Hôm nay cần mình giúp gì?",
+  pickFolderFirst: "Chọn thư mục dự án để bắt đầu",
+  chip1: "Đọc codebase và tóm tắt",
+  chip2: "Viết README",
+  chip3: "Tìm bug tiềm ẩn",
+  chip4: "Viết unit test",
   welcomePick: "Chào cậu — hôm nay muốn mình xây gì?",
 };
 

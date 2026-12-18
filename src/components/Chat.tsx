@@ -17,12 +17,73 @@ function collectResults(messages: Message[]): ToolResults {
   return map;
 }
 
-export function Chat() {
+export function Composer({ centered }: { centered?: boolean }) {
   const t = useT();
   const activeId = useStore((s) => s.activeId);
   const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
   const send = useStore((s) => s.send);
   const [draft, setDraft] = useState("");
+
+  const busy = data?.status === "running" || data?.status === "waiting_permission";
+
+  const doSend = (text?: string) => {
+    const value = (text ?? draft).trim();
+    if (!value || busy || !activeId) return;
+    setDraft("");
+    void send(value);
+  };
+
+  return (
+    <div className={`composer${centered ? " centered" : ""}`}>
+      <div className="composer-box">
+        <textarea
+          value={draft}
+          placeholder={busy ? t.composerBusy : t.composerIdle}
+          disabled={busy}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              doSend();
+            }
+          }}
+          rows={centered ? 2 : 1}
+        />
+        <button
+          className="send-btn"
+          onClick={() => doSend()}
+          disabled={busy || !draft.trim()}
+          aria-label={t.send}
+        >
+          ↑
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function SuggestionChips() {
+  const t = useT();
+  const send = useStore((s) => s.send);
+  const chips = [t.chip1, t.chip2, t.chip3, t.chip4];
+  return (
+    <div className="chips">
+      {chips.map((c) => (
+        <button key={c} className="chip" onClick={() => void send(c)}>
+          {c}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Chat() {
+  const t = useT();
+  const activeId = useStore((s) => s.activeId);
+  const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
+  const newSession = useStore((s) => s.newSession);
+  const openSettings = useStore((s) => s.openSettings);
+  const settings = useStore((s) => s.settings);
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -40,7 +101,33 @@ export function Chat() {
   });
 
   if (!activeId || !data) {
-    return <Welcome />;
+    return (
+      <div className="welcome">
+        <div className="welcome-logo">⌘</div>
+        <h1>BytwCode</h1>
+        <p className="tagline">{t.tagline}</p>
+        <p className="welcome-pick">{t.pickFolderFirst}</p>
+        <ol className="welcome-steps">
+          <li>
+            {settings && settings.providers.length > 0 ? (
+              t.step1done
+            ) : (
+              <>
+                {t.step1}{" "}
+                <button className="link" onClick={openSettings}>
+                  {t.settings}
+                </button>
+              </>
+            )}
+          </li>
+          <li>{t.step2}</li>
+          <li>{t.step3}</li>
+        </ol>
+        <button className="primary" onClick={() => void newSession()}>
+          {t.newChat}
+        </button>
+      </div>
+    );
   }
 
   const busy = data.status === "running" || data.status === "waiting_permission";
@@ -48,13 +135,19 @@ export function Chat() {
     (m) => !(m.role === "user" && m.blocks.every((b) => b.type === "tool_result") && m.blocks.length > 0),
   );
 
-  const doSend = () => {
-    const text = draft.trim();
-    if (!text || busy) return;
-    setDraft("");
-    pinned.current = true;
-    void send(text);
-  };
+  // ChatGPT-style empty state: greeting + centered composer
+  if (visible.length === 0 && !data.stream) {
+    return (
+      <div className="thread">
+        <div className="greeting-wrap">
+          <h1 className="greeting">{t.greeting}</h1>
+          <Composer centered />
+          <SuggestionChips />
+        </div>
+        {busy && <div className="thinking center">{t.thinking}</div>}
+      </div>
+    );
+  }
 
   return (
     <div className="chat">
@@ -66,68 +159,31 @@ export function Chat() {
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
         }}
       >
-        {visible.map((m) => (
-          <MessageView key={m.id} message={m} results={results} />
-        ))}
+        <div className="thread-col">
+          {visible.map((m) => (
+            <MessageView key={m.id} message={m} results={results} />
+          ))}
 
-        {data.stream && (
-          <div className="msg assistant streaming">
-            <div className="msg-label">BytwCode</div>
-            <div className="msg-assistant-body">
-              {data.stream.text && <Markdown text={data.stream.text} />}
-              {data.stream.tools.map((tool) => (
-                <ToolCardFromStream key={tool.id} tool={tool} />
-              ))}
+          {data.stream && (
+            <div className="msg assistant streaming">
+              <div className="assistant-head">
+                <span className="avatar">⌘</span>
+                <span className="assistant-name">BytwCode</span>
+              </div>
+              <div className="msg-assistant-body">
+                {data.stream.text && <Markdown text={data.stream.text} />}
+                {data.stream.tools.map((tool) => (
+                  <ToolCardFromStream key={tool.id} tool={tool} />
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {busy && !data.stream && <div className="thinking">{t.thinking}</div>}
+          {busy && !data.stream && <div className="thinking">{t.thinking}</div>}
+        </div>
       </div>
 
-      <div className="composer">
-        <textarea
-          value={draft}
-          placeholder={busy ? t.composerBusy : t.composerIdle}
-          disabled={busy}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              doSend();
-            }
-          }}
-          rows={3}
-        />
-        <button className="send-btn" onClick={doSend} disabled={busy || !draft.trim()}>
-          {t.send}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function Welcome() {
-  const t = useT();
-  const newSession = useStore((s) => s.newSession);
-  const openSettings = useStore((s) => s.openSettings);
-  const settings = useStore((s) => s.settings);
-  const hasProvider = !!settings && settings.providers.length > 0;
-
-  return (
-    <div className="welcome">
-      <div className="welcome-logo">⌘</div>
-      <h1>BytwCode</h1>
-      <p className="tagline">{t.tagline}</p>
-      <p className="welcome-pick">{t.welcomePick}</p>
-      <ol className="welcome-steps">
-        <li>{hasProvider ? t.step1done : <>{t.step1} <button className="link" onClick={openSettings}>{t.settings}</button></>}</li>
-        <li>{t.step2}</li>
-        <li>{t.step3}</li>
-      </ol>
-      <button className="primary" onClick={() => void newSession()}>
-        {t.newChat}
-      </button>
+      <Composer />
     </div>
   );
 }
