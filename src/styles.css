@@ -807,3 +807,44 @@ select.full {
     opacity: 1;
   }
 }
+
+/* ===== Sidebar footer + language toggle ===== */
+.sidebar-footer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px 12px;
+}
+
+.sidebar-footer .sidebar-settings {
+  margin: 0;
+  flex: 1;
+}
+
+.lang-toggle {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-family: var(--mono);
+  letter-spacing: 0.5px;
+  transition: background 0.12s;
+  white-space: nowrap;
+}
+.lang-toggle:hover {
+  background: var(--panel2);
+}
+.lang-toggle .on {
+  color: var(--accent);
+  font-weight: 700;
+}
+.lang-toggle .sep {
+  margin: 0 3px;
+  opacity: 0.5;
+}
+
+.welcome-pick {
+  color: var(--text);
+  font-size: 15px;
+  margin: 0 0 6px;
+}

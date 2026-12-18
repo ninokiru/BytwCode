@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore } from "../store";
+import { useStore, useT } from "../store";
 import type { Message } from "../types";
 import { Markdown } from "./Markdown";
 import { MessageView, type ToolResults } from "./MessageView";
@@ -18,6 +18,7 @@ function collectResults(messages: Message[]): ToolResults {
 }
 
 export function Chat() {
+  const t = useT();
   const activeId = useStore((s) => s.activeId);
   const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
   const send = useStore((s) => s.send);
@@ -74,20 +75,20 @@ export function Chat() {
             <div className="msg-label">BytwCode</div>
             <div className="msg-assistant-body">
               {data.stream.text && <Markdown text={data.stream.text} />}
-              {data.stream.tools.map((t) => (
-                <ToolCardFromStream key={t.id} tool={t} />
+              {data.stream.tools.map((tool) => (
+                <ToolCardFromStream key={tool.id} tool={tool} />
               ))}
             </div>
           </div>
         )}
 
-        {busy && !data.stream && <div className="thinking">Thinking…</div>}
+        {busy && !data.stream && <div className="thinking">{t.thinking}</div>}
       </div>
 
       <div className="composer">
         <textarea
           value={draft}
-          placeholder={busy ? "Agent is working…" : "Ask anything about this codebase…"}
+          placeholder={busy ? t.composerBusy : t.composerIdle}
           disabled={busy}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -99,7 +100,7 @@ export function Chat() {
           rows={3}
         />
         <button className="send-btn" onClick={doSend} disabled={busy || !draft.trim()}>
-          Send
+          {t.send}
         </button>
       </div>
     </div>
@@ -107,29 +108,25 @@ export function Chat() {
 }
 
 function Welcome() {
+  const t = useT();
   const newSession = useStore((s) => s.newSession);
   const openSettings = useStore((s) => s.openSettings);
   const settings = useStore((s) => s.settings);
+  const hasProvider = !!settings && settings.providers.length > 0;
+
   return (
     <div className="welcome">
       <div className="welcome-logo">⌘</div>
       <h1>BytwCode</h1>
-      <p className="tagline">AI coding agent for your desktop</p>
+      <p className="tagline">{t.tagline}</p>
+      <p className="welcome-pick">{t.welcomePick}</p>
       <ol className="welcome-steps">
-        <li>
-          {settings && settings.providers.length > 0 ? (
-            <span className="ok">✓ Provider ready</span>
-          ) : (
-            <>
-              Add a provider in <button className="link" onClick={openSettings}>Settings</button>
-            </>
-          )}
-        </li>
-        <li>New chat → pick your project folder</li>
-        <li>Ask anything — agent reads, edits and runs code for you</li>
+        <li>{hasProvider ? t.step1done : <>{t.step1} <button className="link" onClick={openSettings}>{t.settings}</button></>}</li>
+        <li>{t.step2}</li>
+        <li>{t.step3}</li>
       </ol>
       <button className="primary" onClick={() => void newSession()}>
-        + New chat
+        {t.newChat}
       </button>
     </div>
   );

@@ -1,6 +1,7 @@
-import { useStore } from "../store";
+import { useStore, useT } from "../store";
 
 export function PermissionModal() {
+  const t = useT();
   const req = useStore((s) => s.permissionReq);
   const respondPermission = useStore((s) => s.respondPermission);
   if (!req) return null;
@@ -8,22 +9,22 @@ export function PermissionModal() {
   return (
     <div className="overlay">
       <div className="modal perm-modal">
-        <div className="modal-title">⚠ Permission required</div>
+        <div className="modal-title">{t.permTitle}</div>
         <div className="perm-tool">
           <span className="tool-name">{req.tool}</span>
         </div>
         <p className="perm-summary">{req.summary}</p>
-        <div className="tool-label">input</div>
+        <div className="tool-label">{t.input}</div>
         <pre className="perm-input">{JSON.stringify(req.input, null, 2)}</pre>
         <div className="modal-actions">
           <button className="ghost" onClick={() => respondPermission(false, false)}>
-            Deny
+            {t.deny}
           </button>
           <button className="secondary" onClick={() => respondPermission(true, true)}>
-            Always allow (session)
+            {t.permAlways}
           </button>
           <button className="primary" onClick={() => respondPermission(true, false)}>
-            Approve once
+            {t.permOnce}
           </button>
         </div>
       </div>

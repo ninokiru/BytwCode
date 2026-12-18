@@ -1,8 +1,10 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useT } from "../store";
 
 function CodeBlock({ children, className }: { children?: React.ReactNode; className?: string }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
   const copy = () => {
     const text = extractText(children);
@@ -17,7 +19,7 @@ function CodeBlock({ children, className }: { children?: React.ReactNode; classN
   return (
     <div className="codeblock">
       <button className="copy-btn" onClick={copy}>
-        {copied ? "Copied!" : "Copy"}
+        {copied ? t.copied : t.copy}
       </button>
       <pre>
         <code className={className}>{children}</code>

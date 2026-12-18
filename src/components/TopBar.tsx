@@ -1,6 +1,7 @@
-import { useStore } from "../store";
+import { useStore, useT } from "../store";
 
 export function TopBar() {
+  const t = useT();
   const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
   const settings = useStore((s) => s.settings);
   const selectedModel = useStore((s) => s.selectedModel);
@@ -22,7 +23,7 @@ export function TopBar() {
             <span className="cwd-badge" title={data?.session.cwd}>
               📁 {folder}
             </span>
-            <button className="icon-btn" title="Change working folder" onClick={() => void changeCwd()}>
+            <button className="icon-btn" title={t.changeFolder} onClick={() => void changeCwd()}>
               ↺
             </button>
           </>
@@ -33,10 +34,10 @@ export function TopBar() {
         {busy && (
           <>
             <span className={`status ${data?.status}`}>
-              {data?.status === "waiting_permission" ? "waiting approval" : "running"}
+              {data?.status === "waiting_permission" ? t.waitingApproval : t.running}
             </span>
             <button className="stop-btn" onClick={() => void stop()}>
-              ■ Stop
+              {t.stop}
             </button>
           </>
         )}
@@ -49,14 +50,16 @@ export function TopBar() {
           }}
         >
           {!settings || settings.providers.length === 0 ? (
-            <option value="">No provider — open Settings</option>
+            <option value="">{t.noProvider}</option>
           ) : (
             <>
-              {value === "" && <option value="">Select model…</option>}
+              {value === "" && <option value="">{t.selectModel}</option>}
               {settings.providers.map((p) => (
                 <optgroup key={p.name} label={p.name}>
                   {p.models.length === 0 ? (
-                    <option value={`${p.name}||`}>{p.name} (no models)</option>
+                    <option value={`${p.name}||`}>
+                      {p.name} {t.noModelsSuffix}
+                    </option>
                   ) : (
                     p.models.map((m) => (
                       <option key={m} value={`${p.name}||${m}`}>
@@ -70,7 +73,7 @@ export function TopBar() {
           )}
         </select>
         {(!settings || settings.providers.length === 0) && (
-          <button className="icon-btn" onClick={openSettings} title="Open settings">
+          <button className="icon-btn" onClick={openSettings} title={t.settings}>
             ⚙
           </button>
         )}

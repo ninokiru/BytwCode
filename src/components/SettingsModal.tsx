@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useStore } from "../store";
+import { useStore, useT } from "../store";
 import type { ProviderConfig, ProviderKind, Settings } from "../types";
 
 const PRESETS: Record<ProviderKind, { placeholder: string; hint: string }> = {
@@ -14,6 +14,7 @@ const PRESETS: Record<ProviderKind, { placeholder: string; hint: string }> = {
 };
 
 export function SettingsModal() {
+  const t = useT();
   const settings = useStore((s) => s.settings);
   const saveSettings = useStore((s) => s.saveSettings);
   const closeSettings = useStore((s) => s.closeSettings);
@@ -39,11 +40,11 @@ export function SettingsModal() {
   const save = async () => {
     const names = draft.providers.map((p) => p.name.trim());
     if (names.some((n) => !n)) {
-      setError("Every provider needs a name.");
+      setError(t.errName);
       return;
     }
     if (new Set(names).size !== names.length) {
-      setError("Provider names must be unique.");
+      setError(t.errUnique);
       return;
     }
     const clean: Settings = {
@@ -70,22 +71,17 @@ export function SettingsModal() {
   return (
     <div className="overlay">
       <div className="modal settings-modal">
-        <div className="modal-title">⚙ Settings</div>
+        <div className="modal-title">⚙ {t.settings}</div>
 
         <div className="settings-scroll">
-          <div className="section-label">Providers</div>
-          {draft.providers.length === 0 && (
-            <div className="empty-hint">
-              No providers yet — add one to start. Tip: custom API của bạn = kind{" "}
-              <code>openai</code> + base URL của bạn.
-            </div>
-          )}
+          <div className="section-label">{t.providersSection}</div>
+          {draft.providers.length === 0 && <div className="empty-hint">{t.noProvidersHint}</div>}
           {draft.providers.map((p, i) => (
             <div key={i} className="provider-card">
               <div className="provider-row">
                 <input
                   className="grow"
-                  placeholder="Name (e.g. OpenRouter)"
+                  placeholder={t.namePh}
                   value={p.name}
                   onChange={(e) => updateProvider(i, { name: e.target.value })}
                 />
@@ -98,7 +94,7 @@ export function SettingsModal() {
                 </select>
                 <button
                   className="icon-btn danger"
-                  title="Remove provider"
+                  title={t.deleteSession}
                   onClick={() =>
                     setDraft((d) => ({
                       ...d,
@@ -118,7 +114,7 @@ export function SettingsModal() {
                 />
                 <input
                   type="password"
-                  placeholder="API key"
+                  placeholder={t.apiKeyPh}
                   value={p.api_key}
                   onChange={(e) => updateProvider(i, { api_key: e.target.value })}
                 />
@@ -126,7 +122,7 @@ export function SettingsModal() {
               <div className="provider-row">
                 <input
                   className="grow"
-                  placeholder="Models, comma separated (e.g. claude-sonnet-4-5, gpt-4o)"
+                  placeholder={t.modelsPh}
                   value={modelsText(p.models)}
                   onChange={(e) =>
                     updateProvider(i, {
@@ -156,10 +152,10 @@ export function SettingsModal() {
               }))
             }
           >
-            + Add provider
+            {t.addProvider}
           </button>
 
-          <div className="section-label">Default model</div>
+          <div className="section-label">{t.defaultModel}</div>
           <select
             className="full"
             value={
@@ -176,7 +172,7 @@ export function SettingsModal() {
               }));
             }}
           >
-            <option value="">— none —</option>
+            <option value="">—</option>
             {modelPairs.map(({ provider, model }) => (
               <option key={`${provider}||${model}`} value={`${provider}||${model}`}>
                 {provider} · {model}
@@ -189,10 +185,10 @@ export function SettingsModal() {
 
         <div className="modal-actions">
           <button className="ghost" onClick={closeSettings}>
-            Cancel
+            {t.cancel}
           </button>
           <button className="primary" onClick={() => void save()}>
-            Save
+            {t.save}
           </button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { dict, type T } from "./i18n";
 import type {
   AgentStatus,
   Message,
@@ -10,6 +11,7 @@ import type {
   SessionMeta,
   Settings,
 } from "./types";
+import { detectLang, persistLang, type Lang } from "./i18n";
 
 export interface StreamTool {
   id: string;
@@ -41,6 +43,8 @@ interface Store {
   selectedModel: { provider: string; model: string } | null;
   lastError: string | null;
   booted: boolean;
+  lang: Lang;
+  toggleLang: () => void;
 
   init: () => Promise<void>;
   refreshSettings: () => Promise<void>;
@@ -73,6 +77,13 @@ export const useStore = create<Store>()((set, get) => ({
   selectedModel: null,
   lastError: null,
   booted: false,
+  lang: detectLang(),
+
+  toggleLang: () => {
+    const lang: Lang = get().lang === "vi" ? "en" : "vi";
+    persistLang(lang);
+    set({ lang });
+  },
 
   init: async () => {
     if (booted) return;
@@ -310,4 +321,8 @@ function set2(patch: Partial<Store>) {
 
 export function providerDisplayName(p: ProviderConfig): string {
   return p.name || (p.kind === "anthropic" ? "Anthropic" : "OpenAI-compatible");
+}
+
+export function useT(): T {
+  return dict[useStore((s) => s.lang)];
 }

@@ -1,20 +1,23 @@
 import { useState } from "react";
-import { useStore } from "../store";
+import { useStore, useT } from "../store";
 
 export function Sidebar() {
+  const t = useT();
   const sessions = useStore((s) => s.sessions);
   const activeId = useStore((s) => s.activeId);
   const selectSession = useStore((s) => s.selectSession);
   const newSession = useStore((s) => s.newSession);
   const removeSession = useStore((s) => s.removeSession);
   const openSettings = useStore((s) => s.openSettings);
+  const lang = useStore((s) => s.lang);
+  const toggleLang = useStore((s) => s.toggleLang);
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">⌘ BytwCode</div>
       <button className="new-chat" onClick={() => void newSession()}>
-        + New chat
+        {t.newChat}
       </button>
       <div className="session-list">
         {sessions.map((s) => {
@@ -29,7 +32,7 @@ export function Sidebar() {
               <div className="session-sub">📁 {folder}</div>
               <button
                 className={`session-delete${confirmId === s.id ? " sure" : ""}`}
-                title="Delete session"
+                title={t.deleteSession}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (confirmId === s.id) {
@@ -43,16 +46,27 @@ export function Sidebar() {
                   }
                 }}
               >
-                {confirmId === s.id ? "sure?" : "✕"}
+                {confirmId === s.id ? t.sure : "✕"}
               </button>
             </div>
           );
         })}
-        {sessions.length === 0 && <div className="session-empty">No sessions yet</div>}
+        {sessions.length === 0 && <div className="session-empty">{t.noSessions}</div>}
       </div>
-      <button className="sidebar-settings" onClick={openSettings}>
-        ⚙ Settings
-      </button>
+      <div className="sidebar-footer">
+        <button className="sidebar-settings" onClick={openSettings}>
+          ⚙ {t.settings}
+        </button>
+        <button
+          className="lang-toggle"
+          title={t.language}
+          onClick={toggleLang}
+        >
+          <span className={lang === "en" ? "on" : ""}>EN</span>
+          <span className="sep">·</span>
+          <span className={lang === "vi" ? "on" : ""}>VI</span>
+        </button>
+      </div>
     </aside>
   );
 }

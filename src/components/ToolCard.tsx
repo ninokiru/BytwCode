@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useT } from "../store";
 import type { StreamTool } from "../store";
 
 const TOOL_ICONS: Record<string, string> = {
@@ -42,6 +43,7 @@ export function ToolCard({
   output?: string;
   isError?: boolean;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (running) setOpen(true);
@@ -59,11 +61,11 @@ export function ToolCard({
       </button>
       {open && (
         <div className="tool-body">
-          <div className="tool-label">input</div>
+          <div className="tool-label">{t.input}</div>
           <pre>{JSON.stringify(input, null, 2)}</pre>
           {output != null && output !== "" && (
             <>
-              <div className="tool-label">output</div>
+              <div className="tool-label">{t.output}</div>
               <pre className="tool-output">{output}</pre>
             </>
           )}
