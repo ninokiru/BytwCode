@@ -1583,3 +1583,30 @@ select.full {
   white-space: nowrap;
   max-width: 220px;
 }
+
+/* ===== Diff view (tool cards) ===== */
+.diff {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  overflow: hidden auto;
+  max-height: 320px;
+  background: var(--code-bg);
+}
+.diff div {
+  padding: 1px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.diff-del {
+  background: rgba(224, 46, 42, 0.12);
+}
+.diff-add {
+  background: rgba(16, 163, 127, 0.14);
+}
+.diff-more {
+  color: var(--muted);
+  font-style: italic;
+}

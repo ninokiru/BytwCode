@@ -58,6 +58,49 @@ function summarize(name: string, input: unknown): string {
   return raw.length > 80 ? raw.slice(0, 80) + "…" : raw;
 }
 
+const MAX_DIFF_LINES = 160;
+
+function DiffBlock({ del, add }: { del: string; add: string }) {
+  const delLines = del ? del.split("\n") : [];
+  const addLines = add ? add.split("\n") : [];
+  const delCut = delLines.slice(0, MAX_DIFF_LINES);
+  const addCut = addLines.slice(0, Math.max(0, MAX_DIFF_LINES - delCut.length));
+  return (
+    <div className="diff">
+      {delCut.map((l, i) => (
+        <div key={`d${i}`} className="diff-del">- {l}</div>
+      ))}
+      {addCut.map((l, i) => (
+        <div key={`a${i}`} className="diff-add">+ {l}</div>
+      ))}
+      {delLines.length + addLines.length > MAX_DIFF_LINES && (
+        <div className="diff-more">…</div>
+      )}
+    </div>
+  );
+}
+
+/** edit/write/multi_edit get a colored diff instead of raw JSON. */
+function renderInput(name: string, input: unknown): React.ReactNode {
+  const inp = (input ?? {}) as Record<string, unknown>;
+  if (name === "edit" && typeof inp.old_string === "string") {
+    return <DiffBlock del={inp.old_string} add={(inp.new_string as string) ?? ""} />;
+  }
+  if (name === "write" && typeof inp.content === "string") {
+    return <DiffBlock del="" add={inp.content} />;
+  }
+  if (name === "multi_edit" && Array.isArray(inp.edits)) {
+    return (
+      <>
+        {(inp.edits as { old_string?: string; new_string?: string }[]).map((e, i) => (
+          <DiffBlock key={i} del={e.old_string ?? ""} add={e.new_string ?? ""} />
+        ))}
+      </>
+    );
+  }
+  return <pre>{JSON.stringify(input, null, 2)}</pre>;
+}
+
 export function ToolCard({
   name,
   input,
@@ -94,7 +137,7 @@ export function ToolCard({
       {open && (
         <div className="tool-body">
           <div className="tool-label">{t.input}</div>
-          <pre>{JSON.stringify(input, null, 2)}</pre>
+          {renderInput(name, input)}
           {liveClean !== "" && (
             <>
               <div className="tool-label">{t.output}</div>

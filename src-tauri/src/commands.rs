@@ -205,27 +205,33 @@ pub async fn send_message(
     session.updated_at = crate::models::now_rfc3339();
     store::save_session(&app, &session)?;
 
-    // Resolve provider + model
-    let settings = store::load_settings(&app)?;
-    let (cfg, model_name) = resolve_provider_model(&settings, provider, model)?;
+    // If a turn is already live in this session, the message is queued: the
+    // running loop reloads history each iteration and picks it up there.
+    // Spawning a second turn would duplicate LLM calls and fight over state.
+    let already_busy = state.busy_sessions.lock().unwrap().contains(&session_id);
+    if !already_busy {
+        // Resolve provider + model
+        let settings = store::load_settings(&app)?;
+        let (cfg, model_name) = resolve_provider_model(&settings, provider, model)?;
 
-    // Fresh cancel flag per turn
-    let cancel = Arc::new(AtomicBool::new(false));
-    state
-        .cancels
-        .lock()
-        .unwrap()
-        .insert(session_id.clone(), cancel.clone());
+        // Fresh cancel flag per turn
+        let cancel = Arc::new(AtomicBool::new(false));
+        state
+            .cancels
+            .lock()
+            .unwrap()
+            .insert(session_id.clone(), cancel.clone());
 
-    // Primary agent profile driving this turn (unknown -> "build").
-    let agent_name = crate::agents::primary(&agent.unwrap_or_default()).name.to_string();
+        // Primary agent profile driving this turn (unknown -> "build").
+        let agent_name = crate::agents::primary(&agent.unwrap_or_default()).name.to_string();
 
-    let app2 = app.clone();
-    let sid = session_id.clone();
-    let st = state.inner().clone();
-    tauri::async_runtime::spawn(async move {
-        agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel).await;
-    });
+        let app2 = app.clone();
+        let sid = session_id.clone();
+        let st = state.inner().clone();
+        tauri::async_runtime::spawn(async move {
+            agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel).await;
+        });
+    }
 
     Ok(session)
 }

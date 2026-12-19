@@ -18,6 +18,17 @@ fn emit(app: &AppHandle, event: &str, payload: Value) {
     let _ = app.emit(event, payload);
 }
 
+/// True when messages were appended to the session after the in-memory
+/// snapshot was taken (a user queued a message while the turn was streaming).
+/// The turn loop picks queued messages up instead of going idle.
+fn has_queued(app: &AppHandle, sid: &str, snapshot_len: usize) -> bool {
+    store::load_session(app, sid)
+        .ok()
+        .flatten()
+        .map(|s| s.messages.len() > snapshot_len)
+        .unwrap_or(false)
+}
+
 /// Claims `paths` for this session — refuses any path already held by a
 /// DIFFERENT live session (parallel-agent conflict detection). Same-session
 /// re-claims are fine (one turn at a time per session).
@@ -1365,6 +1376,9 @@ pub async fn run_turn(
             });
         }
         if blocks.is_empty() {
+            if has_queued(&app, &sid, session.messages.len()) {
+                continue;
+            }
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
             return;
         }
@@ -1381,6 +1395,9 @@ pub async fn run_turn(
 
         // 5. Execute tool calls
         if outcome.tool_calls.is_empty() {
+            if has_queued(&app, &sid, session.messages.len()) {
+                continue;
+            }
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
             return;
         }

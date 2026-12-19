@@ -44,7 +44,11 @@ export function Composer({ centered }: { centered?: boolean }) {
   const [fileIdx, setFileIdx] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const busy = data?.status === "running" || data?.status === "waiting_permission" || compacting;
+  const waiting = data?.status === "waiting_permission";
+  // Composer stays open while the agent runs — messages typed then are queued
+  // and picked up by the running turn instead of blocking the user.
+  const locked = waiting || compacting;
+  const running = data?.status === "running";
   const cwd = data?.session.cwd ?? "";
 
   // "/" prefix -> slash command suggestions
@@ -55,11 +59,11 @@ export function Composer({ centered }: { centered?: boolean }) {
   }, [draft]);
 
   const slashItems = useMemo(() => {
-    if (slashQuery === null || busy) return [];
+    if (slashQuery === null || locked) return [];
     return commands
       .filter((c) => c.name.toLowerCase().startsWith(slashQuery))
       .slice(0, 8);
-  }, [slashQuery, commands, busy]);
+  }, [slashQuery, commands, locked]);
 
   // "@" token -> project file suggestions
   const atQuery = useMemo(() => {
@@ -72,7 +76,7 @@ export function Composer({ centered }: { centered?: boolean }) {
   }, [slashQuery]);
 
   useEffect(() => {
-    if (atQuery === null || atQuery.length === 0 || !cwd || busy) {
+    if (atQuery === null || atQuery.length === 0 || !cwd || locked) {
       setFileSugs([]);
       return;
     }
@@ -93,7 +97,7 @@ export function Composer({ centered }: { centered?: boolean }) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [atQuery, cwd, busy]);
+  }, [atQuery, cwd, locked]);
 
   const readFiles = (files: FileList | File[]) => {
     const images = Array.from(files).filter(
@@ -137,7 +141,7 @@ export function Composer({ centered }: { centered?: boolean }) {
   const doSend = (text?: string) => {
     const value = (text ?? draft).trim();
     const sending = text === undefined ? atts : [];
-    if ((!value && sending.length === 0) || busy || !activeId) return;
+    if ((!value && sending.length === 0) || locked || !activeId) return;
     if (value === "/compact" && sending.length === 0) {
       setDraft("");
       setFileSugs([]);
@@ -238,15 +242,15 @@ export function Composer({ centered }: { centered?: boolean }) {
             type="button"
             className="attach-btn"
             title={t.attachImage}
-            disabled={busy}
+            disabled={locked}
             onClick={() => fileInput.current?.click()}
           >
             📎
           </button>
           <textarea
             value={draft}
-            placeholder={busy ? t.composerBusy : t.composerIdle}
-            disabled={busy}
+            placeholder={locked ? t.composerBusy : running ? t.composerQueued : t.composerIdle}
+            disabled={locked}
             onChange={(e) => setDraft(e.target.value)}
             onPaste={(e) => {
               const cd = e.clipboardData;
@@ -320,7 +324,7 @@ export function Composer({ centered }: { centered?: boolean }) {
           <button
             className="send-btn"
             onClick={() => doSend()}
-            disabled={busy || (!draft.trim() && atts.length === 0)}
+            disabled={locked || (!draft.trim() && atts.length === 0)}
             aria-label={t.send}
           >
             ↑
