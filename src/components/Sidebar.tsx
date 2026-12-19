@@ -17,7 +17,7 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <div className="sidebar-brand">⌘ BytwCode</div>
+      <div className="sidebar-brand">❯ BytwCode</div>
       <button className="new-chat" onClick={() => void newSession()}>
         {t.newChat}
       </button>

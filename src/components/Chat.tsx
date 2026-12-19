@@ -103,7 +103,7 @@ export function Chat() {
   if (!activeId || !data) {
     return (
       <div className="welcome">
-        <div className="welcome-logo">⌘</div>
+        <div className="welcome-logo">❯</div>
         <h1>BytwCode</h1>
         <p className="tagline">{t.tagline}</p>
         <p className="welcome-pick">{t.pickFolderFirst}</p>
@@ -167,7 +167,7 @@ export function Chat() {
           {data.stream && (
             <div className="msg assistant streaming">
               <div className="assistant-head">
-                <span className="avatar">⌘</span>
+                <span className="avatar">❯</span>
                 <span className="assistant-name">BytwCode</span>
               </div>
               <div className="msg-assistant-body">
