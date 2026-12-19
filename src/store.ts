@@ -370,7 +370,7 @@ export const useStore = create<Store>()((set, get) => ({
       activeId: session.id,
       data: { ...get().data, [session.id]: { session, status: "idle", stream: null } },
     });
-    await get().refreshCommands(cwd);
+    await get().refreshCommands(session.cwd);
   },
 
   removeSession: async (id) => {
