@@ -1,3 +1,4 @@
+import bytwMark from "../assets/bytw.svg";
 import type { Block, Message } from "../types";
 import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
@@ -21,7 +22,7 @@ export function MessageView({ message, results }: { message: Message; results: T
   return (
     <div className="msg assistant">
       <div className="assistant-head">
-        <span className="avatar">❯</span>
+        <span className="avatar"><img src={bytwMark} alt="" /></span>
         <span className="assistant-name">BytwCode</span>
       </div>
       <div className="msg-assistant-body">

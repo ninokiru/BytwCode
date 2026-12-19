@@ -993,3 +993,26 @@ select.full {
     opacity: 1;
   }
 }
+
+/* ===== Brand mark ===== */
+.brand-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  vertical-align: -4px;
+  margin-right: 2px;
+}
+
+.avatar img {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: block;
+}
+
+.welcome-logo {
+  width: 72px;
+  height: 72px;
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}

@@ -8,7 +8,7 @@
       <stop offset="0" stop-color="#4ade9e"/>
       <stop offset="1" stop-color="#0d8a6c"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.28" cy="0.22" r="1.1">
+    <radialGradient id="glow" cx="0.3" cy="0.22" r="1.1">
       <stop offset="0" stop-color="#10a37f" stop-opacity="0.28"/>
       <stop offset="0.65" stop-color="#10a37f" stop-opacity="0"/>
     </radialGradient>
@@ -19,11 +19,17 @@
   <rect width="1024" height="1024" rx="232" fill="url(#glow)"/>
   <rect x="3" y="3" width="1018" height="1018" rx="229" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="6"/>
 
-  <!-- terminal prompt: chevron -->
-  <path d="M 372 316 L 566 512 L 372 708"
-        fill="none" stroke="url(#fg)" stroke-width="98"
-        stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- B of Bytw: stem -->
+  <path d="M 412 310 L 412 714"
+        fill="none" stroke="url(#fg)" stroke-width="84" stroke-linecap="round"/>
+  <!-- upper bowl -->
+  <path d="M 412 352 L 486 352 A 80 80 0 0 1 486 512 L 412 512"
+        fill="none" stroke="url(#fg)" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- lower bowl -->
+  <path d="M 412 512 L 508 512 A 101 101 0 0 1 508 714 L 412 714"
+        fill="none" stroke="url(#fg)" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- block cursor -->
-  <rect x="640" y="636" width="140" height="76" rx="38" fill="url(#fg)"/>
+  <!-- spark: the light of Lumina, the AI of Bytw -->
+  <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z"
+        transform="translate(712 306) scale(0.46)" fill="#e8fff6"/>
 </svg>

@@ -1,14 +1,18 @@
-# BytwCode — Brand Kit
+# Bytw — Brand Kit
+
+> **Bytw** là thương hiệu mẹ của hệ sinh thái solo-builder: AI · Trình duyệt (Bytwina) ·
+> Tools · App. **BytwCode** là sản phẩm coding agent đầu tiên mang thương hiệu này.
 
 ## Logo
 
-**Biểu tượng:** dấu nhắc terminal `❯_` trên nền vuông bo tròn tối (squircle).
-Nói đúng điều app làm: agent gõ lệnh và viết code giúp bạn. Đọc rõ từ 16px đến 1024px.
+**Biểu tượng:** chữ **B** của Bytw — nét tròn mềm, gradient emerald trên nền vuông bo
+tròn tối (squircle), kèm **tia sáng** 4 cánh góc trên phải (ký ức của "Lumina" = ánh sáng,
+và tuyên ngôn AI của Bytw). Vẽ 100% vector path — không font, không asset ngoài.
 
-- Nguồn vector: `brand/logo.svg` (thuần path, không phụ thuộc font)
+- Nguồn vector: `brand/logo.svg` · dùng lại cho mọi sản phẩm Bytw (đổi màu accent theo sản phẩm)
 - Bản raster: `brand/logo.png` (1024×1024)
 - Bộ icon app: sinh tự động bằng `npx tauri icon brand/logo.png` → `src-tauri/icons/`
-- Màu logo dùng gradient emerald — **không** đổi sang màu phẳng khi in nhỏ
+- Wordmark: chữ `bytw` lowercase, đậm, system sans — chỉ dùng kèm mark, không xoay/xd
 
 ## Bảng màu
 

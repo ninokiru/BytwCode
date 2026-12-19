@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, useT } from "../store";
+import bytwMark from "../assets/bytw.svg";
 import type { Message } from "../types";
 import { Markdown } from "./Markdown";
 import { MessageView, type ToolResults } from "./MessageView";
@@ -103,7 +104,7 @@ export function Chat() {
   if (!activeId || !data) {
     return (
       <div className="welcome">
-        <div className="welcome-logo">❯</div>
+        <img src={bytwMark} alt="Bytw" className="welcome-logo" />
         <h1>BytwCode</h1>
         <p className="tagline">{t.tagline}</p>
         <p className="welcome-pick">{t.pickFolderFirst}</p>
@@ -167,7 +168,7 @@ export function Chat() {
           {data.stream && (
             <div className="msg assistant streaming">
               <div className="assistant-head">
-                <span className="avatar">❯</span>
+                <span className="avatar"><img src={bytwMark} alt="" /></span>
                 <span className="assistant-name">BytwCode</span>
               </div>
               <div className="msg-assistant-body">

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>BytwCode — Logo concepts</title>
+<style>
+  :root { --bg:#0b0e14; --card:#12161f; --border:#232a36; --text:#e6ebf2; --muted:#8a94a6; --accent:#3fd0a4; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:'Segoe UI',system-ui,sans-serif; padding:36px 40px 48px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--muted); margin:0 0 28px; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(380px,1fr)); gap:22px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:22px; }
+  .row { display:flex; align-items:center; gap:18px; }
+  .meta { flex:1; }
+  .key { color:var(--accent); font-weight:700; font-size:13px; letter-spacing:1.5px; text-transform:uppercase; }
+  .name { font-size:19px; font-weight:700; margin:4px 0 6px; }
+  .desc { color:var(--muted); font-size:13px; line-height:1.55; margin:0; }
+  .sizes { display:flex; align-items:flex-end; gap:14px; margin-top:18px; }
+  .sizes .lbl { color:var(--muted); font-size:11px; font-family:Consolas,monospace; margin-left:2px; }
+  .foot { margin-top:26px; color:var(--muted); font-size:13px; }
+  .foot b { color:var(--accent); }
+</style>
+</head>
+<body>
+<h1>BytwCode — 5 phương án logo</h1>
+<p class="sub">Thương hiệu cá nhân dùng chung hệ sinh thái: AI · Trình duyệt · Tools · App — vẽ 100% vector path, không dính asset/font bên ngoài.</p>
+
+<div class="grid">
+
+<!-- A. PHOTON SPARK -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="a-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="a-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade9e"/><stop offset="1" stop-color="#0d8a6c"/></linearGradient>
+        <radialGradient id="a-glow" cx="0.3" cy="0.25" r="1.1"><stop offset="0" stop-color="#10a37f" stop-opacity="0.25"/><stop offset="0.65" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#a-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#a-glow)"/>
+      <path d="M512 238 C 546 434 590 478 786 512 C 590 546 546 590 512 786 C 478 590 434 546 238 512 C 434 478 478 434 512 238 Z" fill="url(#a-fg)"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(782 242) scale(0.5)" fill="#e8fff6" opacity="0.95"/>
+    </svg>
+    <div class="meta">
+      <div class="key">A</div>
+      <div class="name">Photon Spark</div>
+      <p class="desc">"Lumina" = ánh sáng: tia sáng AI tỏa từ một điểm — gọn, đại diện cho mọi sản phẩm, đẹp ở mọi kích thước.</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M512 238 C 546 434 590 478 786 512 C 590 546 546 590 512 786 C 478 590 434 546 238 512 C 434 478 478 434 512 238 Z" fill="#2fbe8d"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M512 238 C 546 434 590 478 786 512 C 590 546 546 590 512 786 C 478 590 434 546 238 512 C 434 478 478 434 512 238 Z" fill="#2fbe8d"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+<!-- B. CODE SPARK -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="b-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="b-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade9e"/><stop offset="1" stop-color="#0d8a6c"/></linearGradient>
+        <radialGradient id="b-glow" cx="0.3" cy="0.25" r="1.1"><stop offset="0" stop-color="#10a37f" stop-opacity="0.25"/><stop offset="0.65" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#b-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#b-glow)"/>
+      <path d="M 336 312 L 540 512 L 336 712" fill="none" stroke="url(#b-fg)" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(680 512) scale(1.55)" fill="url(#b-fg)"/>
+    </svg>
+    <div class="meta">
+      <div class="key">B</div>
+      <div class="name">Code Spark</div>
+      <p class="desc">Mũi tên code `❯` tỏa ra tia sáng: "code phát ra ánh sáng" — đúng chất AI agent, giữ DNA terminal nhưng mới hơn bản cũ.</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 336 312 L 540 512 L 336 712" fill="none" stroke="#2fbe8d" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/><path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(680 512) scale(1.55)" fill="#2fbe8d"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 336 312 L 540 512 L 336 712" fill="none" stroke="#2fbe8d" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"/><path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(680 512) scale(1.55)" fill="#2fbe8d"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+<!-- C. ORBIT CORE -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="c-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="c-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade9e"/><stop offset="1" stop-color="#0d8a6c"/></linearGradient>
+        <radialGradient id="c-glow" cx="0.5" cy="0.5" r="0.9"><stop offset="0" stop-color="#10a37f" stop-opacity="0.3"/><stop offset="0.7" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#c-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#c-glow)"/>
+      <circle cx="512" cy="512" r="200" fill="none" stroke="url(#c-fg)" stroke-width="46" opacity="0.9"/>
+      <circle cx="512" cy="512" r="72" fill="url(#c-fg)"/>
+      <circle cx="641" cy="359" r="42" fill="#e8fff6"/>
+    </svg>
+    <div class="meta">
+      <div class="key">C</div>
+      <div class="name">Orbit Core</div>
+      <p class="desc">Lõi phát sáng + vệ tinh bay quanh: một người solo xây nhiều sản phẩm quay quanh cùng một thương hiệu. Ý nghĩa hệ sinh thái mạnh nhất.</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><circle cx="512" cy="512" r="200" fill="none" stroke="#2fbe8d" stroke-width="46" opacity="0.9"/><circle cx="512" cy="512" r="72" fill="#2fbe8d"/><circle cx="641" cy="359" r="42" fill="#e8fff6"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><circle cx="512" cy="512" r="200" fill="none" stroke="#2fbe8d" stroke-width="46" opacity="0.9"/><circle cx="512" cy="512" r="72" fill="#2fbe8d"/><circle cx="641" cy="359" r="42" fill="#e8fff6"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+<!-- D. PRISM B -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="d-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="d-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade9e"/><stop offset="1" stop-color="#0d8a6c"/></linearGradient>
+        <radialGradient id="d-glow" cx="0.3" cy="0.25" r="1.1"><stop offset="0" stop-color="#10a37f" stop-opacity="0.25"/><stop offset="0.65" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#d-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#d-glow)"/>
+      <path d="M 420 316 L 420 708" stroke="url(#d-fg)" stroke-width="80" stroke-linecap="round"/>
+      <path d="M 420 356 L 492 356 A 78 78 0 0 1 492 512 L 420 512" fill="none" stroke="url(#d-fg)" stroke-width="80" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 420 512 L 512 512 A 98 98 0 0 1 512 708 L 420 708" fill="none" stroke="url(#d-fg)" stroke-width="80" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(712 316) scale(0.42)" fill="#e8fff6" opacity="0.95"/>
+    </svg>
+    <div class="meta">
+      <div class="key">D</div>
+      <div class="name">Prism B</div>
+      <p class="desc">Chữ B của "Bytw" vẽ bằng nét tròn mềm + tia sáng nhỏ: riêng biệt hoàn toàn (không ai giống), hợp làm chữ ký cá nhân.</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 420 316 L 420 708" stroke="#2fbe8d" stroke-width="80" stroke-linecap="round"/><path d="M 420 356 L 492 356 A 78 78 0 0 1 492 512 L 420 512" fill="none" stroke="#2fbe8d" stroke-width="80" stroke-linecap="round" stroke-linejoin="round"/><path d="M 420 512 L 512 512 A 98 98 0 0 1 512 708 L 420 708" fill="none" stroke="#2fbe8d" stroke-width="80" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 420 316 L 420 708" stroke="#2fbe8d" stroke-width="80" stroke-linecap="round"/><path d="M 420 356 L 492 356 A 78 78 0 0 1 492 512 L 420 512" fill="none" stroke="#2fbe8d" stroke-width="80" stroke-linecap="round" stroke-linejoin="round"/><path d="M 420 512 L 512 512 A 98 98 0 0 1 512 708 L 420 708" fill="none" stroke="#2fbe8d" stroke-width="80" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+<!-- E. AI STACK -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="e-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="e-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade9e"/><stop offset="1" stop-color="#0d8a6c"/></linearGradient>
+        <radialGradient id="e-glow" cx="0.3" cy="0.25" r="1.1"><stop offset="0" stop-color="#10a37f" stop-opacity="0.25"/><stop offset="0.65" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#e-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#e-glow)"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(512 322) scale(1.35)" fill="url(#e-fg)"/>
+      <path d="M 512 468 L 690 558 L 512 648 L 334 558 Z" fill="url(#e-fg)" opacity="0.85"/>
+      <path d="M 512 596 L 690 686 L 512 776 L 334 686 Z" fill="url(#e-fg)" opacity="0.45"/>
+    </svg>
+    <div class="meta">
+      <div class="key">E</div>
+      <div class="name">AI Stack</div>
+      <p class="desc">Tia sáng AI đứng trên các tầng nền tảng (browser, tools, app): kể đúng câu chuyện "AI trên mọi thứ cậu xây".</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(512 322) scale(1.35)" fill="#2fbe8d"/><path d="M 512 468 L 690 558 L 512 648 L 334 558 Z" fill="#2fbe8d" opacity="0.85"/><path d="M 512 596 L 690 686 L 512 776 L 334 686 Z" fill="#2fbe8d" opacity="0.45"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(512 322) scale(1.35)" fill="#2fbe8d"/><path d="M 512 468 L 690 558 L 512 648 L 334 558 Z" fill="#2fbe8d" opacity="0.85"/><path d="M 512 596 L 690 686 L 512 776 L 334 686 Z" fill="#2fbe8d" opacity="0.45"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+</div>
+
+<p class="foot">Chọn 1 mẫu (A–E) hoặc ghép ý (vd: "C nhưng thêm chevron") — tớ sẽ sinh lại <b>toàn bộ icon app + brand kit</b> từ mẫu cậu chọn. Màu emerald có thể đổi nếu cậu muốn (xanh dương / tím / cam...).</p>
+</body>
+</html>
