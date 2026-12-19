@@ -68,7 +68,7 @@ jobs:
           tagName: v__VERSION__
           releaseName: 'BytwCode v__VERSION__'
           releaseBody: 'Tải file cài đặt phù hợp ở mục Assets bên dưới.'
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
           # Writes latest.json (updater manifest) into the release assets;
           # NSIS setup.exe is preferred because updater installMode is "passive".
