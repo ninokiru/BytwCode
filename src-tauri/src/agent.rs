@@ -18,6 +18,51 @@ fn emit(app: &AppHandle, event: &str, payload: Value) {
     let _ = app.emit(event, payload);
 }
 
+/// Oversized tool outputs become artifacts: full text lands under
+/// `appData/artifacts/<session>/` and the model gets head + tail + the path,
+/// so a 200k-line build log cannot eat the context window.
+fn artifact_output(app: &AppHandle, sid: &str, tid: &str, out: String) -> String {
+    const ARTIFACT_LIMIT: usize = 40_000;
+    if out.len() <= ARTIFACT_LIMIT {
+        return out;
+    }
+    let dir = store::data_dir(app)
+        .map(|d| d.join("artifacts").join(sid.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect::<String>()))
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(format!("{tid}.txt"));
+    let saved = std::fs::write(&path, &out).is_ok();
+    let head: String = out.chars().take(8_000).collect();
+    let tail: String = {
+        let chars: Vec<char> = out.chars().collect();
+        let start = chars.len().saturating_sub(2_000);
+        chars[start..].iter().collect()
+    };
+    let loc = if saved {
+        path.to_string_lossy().to_string()
+    } else {
+        "(artifact write failed — output fully truncated)".to_string()
+    };
+    format!(
+        "{head}\n\n… [{omitted} characters omitted — full output saved to: {loc}]\n\n{tail}",
+        omitted = out.len() - head.len() - tail.len()
+    )
+}
+
+/// Marks a session as having a live agent turn for its whole lifetime
+/// (every `run_turn` exit path runs the Drop), so checkpoint restore can
+/// refuse while the agent is still mutating the project.
+struct BusyGuard {
+    sid: String,
+    state: Arc<AppState>,
+}
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.state.busy_sessions.lock().unwrap().remove(&self.sid);
+    }
+}
+
 fn system_prompt(cwd: &str, agent: &agents::AgentDef) -> String {
     let can_edit = agent.tools.contains(&"edit");
     let can_delegate = agent.tools.contains(&"task");
@@ -654,6 +699,12 @@ async fn exec_tool(
                 "Command blocked by Settings command_blocklist (matched '{hit}')."
             ));
         }
+        if !tools::bash::allowlisted(cmd, &ctx.settings.bash_allowlist) {
+            return Err(format!(
+                "Restricted bash mode: only commands starting with an allowlisted executable are permitted (Settings → bash allowlist). Command '{}…' is not allowlisted.",
+                tools::truncate_chars(cmd, 60)
+            ));
+        }
         if ctx.is_subagent && tools::bash::is_destructive(cmd) {
             return Err(
                 "Destructive shell commands cannot run from a subagent; ask the main agent so the user can approve them explicitly."
@@ -908,7 +959,9 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
             emit(&parent.app, "agent://task-progress", note);
 
             if tools::is_gated(&tname) {
-                let output = exec_tool(&task_ctx, &tid, &tname, &tinput).await;
+                // Box::pin breaks the exec_tool ↔ run_task async recursion
+                // (run_task dispatches gated tools back through exec_tool).
+                let output = Box::pin(exec_tool(&task_ctx, &tid, &tname, &tinput)).await;
                 let is_error = output.is_err();
                 let content = match output {
                     Ok(s) => s,
@@ -963,9 +1016,24 @@ pub async fn run_turn(
 
     // Generation + context limits from Settings (0 max_tokens = provider auto).
     let settings = store::load_settings(&app).unwrap_or_default();
+    // Capability registry: per-model defaults AND-ed with the provider's
+    // manual checkboxes (checkbox stays the hard gate for weird endpoints).
+    let mut cfg = cfg;
+    let model_caps = crate::capabilities::resolve(&app, &model);
+    cfg.capabilities.tools = cfg.capabilities.tools && model_caps.tools;
+    cfg.capabilities.vision = cfg.capabilities.vision && model_caps.vision;
+    cfg.capabilities.reasoning = cfg.capabilities.reasoning && model_caps.reasoning;
     let max_tokens = settings.max_tokens;
-    let context_limit = settings.context_limit;
+    let context_limit = if model_caps.context_window > 0 {
+        settings.context_limit.min(model_caps.context_window)
+    } else {
+        settings.context_limit
+    };
     let thinking_budget = settings.thinking_budget;
+    let turn_token_budget = settings.max_turn_tokens;
+    let turn_cost_budget = settings.max_turn_cost_usd;
+    let mut turn_tokens: u64 = 0;
+    let mut turn_cost: f64 = 0.0;
     // Consecutive auto-check rounds that failed in this turn (bounded).
     let mut check_rounds = 0u32;
     // Reliability layer: model-step cap + identical-tool-call loop guard.
@@ -973,6 +1041,7 @@ pub async fn run_turn(
     let max_repeats = settings.max_tool_repeats.max(1);
     let mut steps = 0u32;
     let mut tool_counts: HashMap<String, u32> = HashMap::new();
+    let _busy = BusyGuard { sid: sid.clone(), state: state.clone() };
 
     let agent_def = agents::primary(&agent);
     let mut defs = tools::definitions_for(agent_def.name);
@@ -1274,27 +1343,49 @@ pub async fn run_turn(
                     request_permission(&app, &state, &sid, &tname, &tinput, &cwd, None).await
                 };
                 let output = if approved {
+                    // P0 safety: a file mutation only runs when its pre-change
+                    // checkpoint succeeded — a failed snapshot means no undo.
+                    let mut checkpoint_error: Option<String> = None;
                     if matches!(tname.as_str(), "write" | "edit" | "multi_edit") {
                         let paths = crate::tools::fs::touched_paths(&tname, &tinput, &cwd);
                         let pairs: Vec<(String, std::path::PathBuf)> = paths
                             .into_iter()
                             .map(|p| (p.to_string_lossy().to_string(), p))
                             .collect();
-                        let _ = crate::checkpoint::snapshot(
+                        if let Err(e) = crate::checkpoint::snapshot(
                             &app,
                             &sid,
                             &tname,
                             &perm_summary(&tname, &tinput),
                             &pairs,
-                        );
+                        ) {
+                            checkpoint_error =
+                                Some(format!("Checkpoint failed, mutation refused: {e}"));
+                        }
                     }
-                    exec_tool(&exec_ctx, &tid, &tname, &tinput).await
+                    if let Some(content) = checkpoint_error {
+                        Err(content)
+                    } else {
+                        // Durable journal: started BEFORE execution, completed
+                        // with the result BEFORE the model step continues.
+                        crate::journal::mark_started(&app, &sid, &tid, &tname);
+                        let out = exec_tool(&exec_ctx, &tid, &tname, &tinput).await;
+                        match &out {
+                            Ok(s) => {
+                                crate::journal::mark_completed(&app, &sid, &tid, &tname, s, false)
+                            }
+                            Err(e) => {
+                                crate::journal::mark_completed(&app, &sid, &tid, &tname, e, true)
+                            }
+                        }
+                        out
+                    }
                 } else {
                     Err("User denied this action.".to_string())
                 };
                 let is_error = output.is_err();
                 let content = match output {
-                    Ok(s) => s,
+                    Ok(s) => artifact_output(&app, &sid, &tid, s),
                     Err(e) => e,
                 };
                 if !is_error && matches!(tname.as_str(), "write" | "edit" | "multi_edit") {
@@ -1359,10 +1450,19 @@ pub async fn run_turn(
                         "agent://tool-start",
                         json!({ "session": ctx.sid, "id": tid, "name": tname, "input": tinput }),
                     );
+                    crate::journal::mark_started(&ctx.app, &ctx.sid, &tid, &tname);
                     let output = exec_tool(&ctx, &tid, &tname, &tinput).await;
+                    match &output {
+                        Ok(s) => {
+                            crate::journal::mark_completed(&ctx.app, &ctx.sid, &tid, &tname, s, false)
+                        }
+                        Err(e) => {
+                            crate::journal::mark_completed(&ctx.app, &ctx.sid, &tid, &tname, e, true)
+                        }
+                    }
                     let is_error = output.is_err();
                     let content = match output {
-                        Ok(s) => s,
+                        Ok(s) => artifact_output(&ctx.app, &ctx.sid, &tid, s),
                         Err(e) => e,
                     };
                     emit(
@@ -1394,10 +1494,12 @@ pub async fn run_turn(
         }
 
         // Auto-check: after a successful file edit, run the project's
-        // configured check command and append its output to the last tool
-        // result so the model sees failures before it finishes.
+        // verification pipeline (profile from .bytwcode/config.json or the
+        // legacy check_command) and append its output to the last tool result
+        // so the model sees failures before it finishes. Stops at the first
+        // failing step — the model repairs before re-verification.
         if edited && !was_cancelled {
-            if let Some(cmd) = crate::project::check_command(&cwd) {
+            for cmd in crate::project::verification_steps(&cwd) {
                 let blocked = tools::bash::blocked_reason(&cmd, &settings.command_blocklist);
                 let allowed = if blocked.is_some() {
                     false
@@ -1469,8 +1571,14 @@ pub async fn run_turn(
                         }
                     )
                 };
+                let step_failed = allowed && note.contains("failed");
                 if let Some(Block::ToolResult { content, .. }) = results.last_mut() {
                     content.push_str(&note);
+                }
+                if step_failed {
+                    // Repair loop continues on the next model step; run the
+                    // remaining pipeline only after this step passes.
+                    break;
                 }
             }
         }
@@ -1489,6 +1597,26 @@ pub async fn run_turn(
 
         if was_cancelled {
             emit(&app, "agent://status", json!({ "session": sid, "state": "cancelled" }));
+            return;
+        }
+
+        // Per-turn token / cost budget (estimated). Exceeded → stop cleanly
+        // with a report instead of burning quota silently.
+        turn_tokens += prompt_tokens + completion_tokens;
+        turn_cost += step_cost;
+        let over_tokens = turn_token_budget > 0 && turn_tokens >= turn_token_budget;
+        let over_cost = turn_cost_budget > 0.0 && turn_cost >= turn_cost_budget;
+        if over_tokens || over_cost {
+            let msg = format!(
+                "Turn stopped at its budget: ~{turn_tokens} tokens (~${turn_cost:.4}){} Continue with a follow-up message if more work is needed.",
+                if over_tokens {
+                    format!(" of ~{turn_token_budget} tokens")
+                } else {
+                    format!(" of ~${turn_cost_budget:.2}")
+                }
+            );
+            emit(&app, "agent://error", json!({ "session": sid, "message": msg }));
+            emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
             return;
         }
         // loop continues: provider sees tool results and decides next step

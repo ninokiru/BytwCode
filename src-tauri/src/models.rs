@@ -276,6 +276,10 @@ pub struct Settings {
     /// Substrings (case-insensitive) that block a `bash` command outright.
     #[serde(default)]
     pub command_blocklist: Vec<String>,
+    /// Restricted bash mode: when non-empty, a command only runs if its first
+    /// token (executable) matches one of these entries. Empty = full shell.
+    #[serde(default)]
+    pub bash_allowlist: Vec<String>,
     /// Allow file tools to read/write outside the session working directory.
     /// Default false: paths are confined to the workspace.
     #[serde(default)]
@@ -297,6 +301,12 @@ pub struct Settings {
     /// the loop guard refuses it (default 3).
     #[serde(default = "default_max_tool_repeats")]
     pub max_tool_repeats: u32,
+    /// Per-turn token budget (prompt+completion, estimated). 0 = unlimited.
+    #[serde(default)]
+    pub max_turn_tokens: u64,
+    /// Per-turn cost budget in USD (estimated). 0 = unlimited.
+    #[serde(default)]
+    pub max_turn_cost_usd: f64,
 }
 
 fn default_check_max_rounds() -> u32 {
@@ -328,12 +338,15 @@ impl Default for Settings {
             agent_models: HashMap::new(),
             search_api_key: String::new(),
             command_blocklist: Vec::new(),
+            bash_allowlist: Vec::new(),
             allow_outside_workspace: false,
             trusted_projects: Vec::new(),
             fallback_models: Vec::new(),
             check_max_rounds: default_check_max_rounds(),
             max_steps: default_max_steps(),
             max_tool_repeats: default_max_tool_repeats(),
+            max_turn_tokens: 0,
+            max_turn_cost_usd: 0.0,
         }
     }
 }

@@ -25,6 +25,15 @@ struct ProjectConfig {
     rules: String,
     #[serde(default)]
     check_command: String,
+    /// Verification profile: "quick" | "standard" | "full" | "custom".
+    /// "custom" uses `verification_commands` below; other profiles slice the
+    /// auto-detected command list.
+    #[serde(default)]
+    verification_profile: String,
+    /// Explicit verification commands (used when profile = "custom", or as the
+    /// whole pipeline when set and profile is empty).
+    #[serde(default)]
+    verification_commands: Vec<String>,
 }
 
 fn read_text(path: &Path) -> Option<String> {
@@ -136,6 +145,67 @@ pub fn check_command(cwd: &str) -> Option<String> {
     let cfg = config(cwd);
     let cmd = cfg.check_command.trim().to_string();
     if cmd.is_empty() { None } else { Some(cmd) }
+}
+
+/// Auto-detects verification commands from project markers (only uses scripts
+/// that exist; the agent still needs permission/trust to actually run them).
+fn detect_verification(cwd: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let p = Path::new(cwd);
+    if p.join("Cargo.toml").exists() {
+        out.push("cargo fmt --check".into());
+        out.push("cargo clippy --quiet".into());
+        out.push("cargo test --quiet".into());
+    }
+    if let Some(raw) = read_text(&p.join("package.json")) {
+        let has = |k: &str| raw.contains(&format!("\"{k}\""));
+        if has("lint") {
+            out.push("npm run lint".into());
+        }
+        if has("typecheck") || has("type-check") {
+            out.push("npm run typecheck".into());
+        }
+        if has("test") {
+            out.push("npm test".into());
+        }
+    }
+    if p.join("pyproject.toml").exists() || p.join("setup.py").exists() {
+        out.push("ruff check .".into());
+        out.push("pytest -q".into());
+    }
+    if p.join("go.mod").exists() {
+        out.push("go vet ./...".into());
+        out.push("go test ./...".into());
+    }
+    out
+}
+
+/// The verification pipeline for a project, in order:
+/// 1. `verification_commands` (custom list), or
+/// 2. auto-detected commands sliced by `verification_profile`
+///    (quick = lint only, standard = +typecheck/test, full = everything), or
+/// 3. the legacy single `check_command`.
+pub fn verification_steps(cwd: &str) -> Vec<String> {
+    let cfg = config(cwd);
+    if !cfg.verification_commands.is_empty() {
+        return cfg
+            .verification_commands
+            .iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    let detected = detect_verification(cwd);
+    match cfg.verification_profile.as_str() {
+        "quick" => detected.into_iter().take(1).collect(),
+        "standard" => detected.into_iter().take(3).collect(),
+        "full" => detected,
+        "" => match check_command(cwd) {
+            Some(cmd) => vec![cmd],
+            None => Vec::new(),
+        },
+        _ => detected,
+    }
 }
 
 fn parse_command_file(raw: &str) -> (String, String) {

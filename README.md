@@ -148,9 +148,16 @@ server bạn tự cài và đã xem qua.
 ## Checkpoint · Git · Token
 
 - **Checkpoint / Undo:** trước mỗi `write/edit/multi_edit` được duyệt, nội dung cũ của mọi file bị
-  động đến được snapshot vào `<appData>/checkpoints/<session>/`. Nút ⏪ trên top bar liệt kê
-  checkpoint (mới nhất trước, tối đa 50) và khôi phục về thời điểm bất kỳ — ghi lại nội dung cũ hoặc
-  xoá file chưa tồn tại trước đó, đồng thời bỏ các checkpoint mới hơn.
+  động đến được snapshot vào `<appData>/checkpoints/<session>/` (budget 20 MB/lần sửa) — **snapshot
+  lỗi thì mutation bị từ chối**, không có sửa không backup. Nút ⏪ trên top bar liệt kê checkpoint
+  (tối đa 50) và khôi phục về thời điểm bất kỳ: ghi atomic (tmp+rename) từng file, lỗi giữa chừng thì
+  rollback về trạng thái trước khi restore; restore bị chặn khi agent đang chạy trong session.
+- **Execution journal:** mỗi tool call được ghi `started` trước khi chạy và `completed` kèm kết quả
+  sau khi chạy (`appData/journal/`) — resume một turn bị ngắt giữa tool call sẽ đánh dấu outcome
+  UNKNOWN (có thể đã thực thi: commit, publish, xoá…) và bắt model kiểm chứng trước khi lặp lại,
+  thay vì chạy mù side-effect.
+- **Bash allowlist (restricted mode):** để trống = shell đầy đủ với quyền OS; nhập danh sách
+  executable (npm, git, cargo…) trong Settings → chỉ lệnh bắt đầu bằng các executable đó được chạy.
 - **Diff preview:** hộp thoại permission hiển thị diff trước khi áp dụng cho `write/edit/multi_edit`
   (trước/sau theo dòng, cap 12k ký tự) — duyệt là duyệt đúng thay đổi đã xem.
 - **Git panel:** nút ⑂ trên top bar xem `status`/`diff`, commit (tuỳ chọn stage tất cả) và tạo nhánh

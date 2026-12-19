@@ -65,12 +65,15 @@ export function SettingsModal() {
           agent_models: {},
           search_api_key: "",
           command_blocklist: [],
+          bash_allowlist: [],
           allow_outside_workspace: false,
           trusted_projects: [],
           fallback_models: [],
           check_max_rounds: 3,
           max_steps: 50,
           max_tool_repeats: 3,
+          max_turn_tokens: 0,
+          max_turn_cost_usd: 0,
         },
   );
   const [mcp, setMcp] = useState<McpDraft[]>(() =>
@@ -173,6 +176,9 @@ export function SettingsModal() {
       command_blocklist: (draft.command_blocklist ?? [])
         .map((x) => x.trim())
         .filter(Boolean),
+      bash_allowlist: (draft.bash_allowlist ?? [])
+        .map((x) => x.trim())
+        .filter(Boolean),
       allow_outside_workspace: !!draft.allow_outside_workspace,
       trusted_projects: draft.trusted_projects ?? [],
       fallback_models: (draft.fallback_models ?? [])
@@ -181,6 +187,8 @@ export function SettingsModal() {
       check_max_rounds: Math.max(1, Math.floor(Number(draft.check_max_rounds) || 3)),
       max_steps: Math.max(10, Math.floor(Number(draft.max_steps) || 50)),
       max_tool_repeats: Math.max(1, Math.floor(Number(draft.max_tool_repeats) || 3)),
+      max_turn_tokens: Math.max(0, Math.floor(Number(draft.max_turn_tokens) || 0)),
+      max_turn_cost_usd: Math.max(0, Number(draft.max_turn_cost_usd) || 0),
       agent_models: Object.fromEntries(
         Object.entries(draft.agent_models ?? {}).filter(([, v]) => !!v),
       ),
@@ -553,6 +561,24 @@ export function SettingsModal() {
           </label>
           <div className="provider-hint">{t.blocklistHint}</div>
           <label className="field">
+            <span>{t.allowlistLabel}</span>
+            <input
+              className="full"
+              placeholder="npm, git, cargo, node"
+              value={(draft.bash_allowlist ?? []).join(", ")}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  bash_allowlist: e.target.value
+                    .split(",")
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                }))
+              }
+            />
+          </label>
+          <div className="provider-hint">{t.allowlistHint}</div>
+          <label className="field">
             <span>{t.trustedProjectsLabel}</span>
           </label>
           {(draft.trusted_projects ?? []).length === 0 && (
@@ -644,6 +670,38 @@ export function SettingsModal() {
           </div>
           <div className="provider-hint">{t.maxStepsHint}</div>
           <div className="provider-hint">{t.maxRepeatsHint}</div>
+          <div className="provider-row">
+            <label className="field">
+              <span>{t.turnTokensLabel}</span>
+              <input
+                type="number"
+                min={0}
+                step={10000}
+                value={draft.max_turn_tokens ?? 0}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    max_turn_tokens: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                  }))
+                }
+              />
+            </label>
+            <label className="field">
+              <span>{t.turnCostLabel}</span>
+              <input
+                type="number"
+                min={0}
+                step={0.5}
+                value={draft.max_turn_cost_usd ?? 0}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    max_turn_cost_usd: Math.max(0, Number(e.target.value) || 0),
+                  }))
+                }
+              />
+            </label>
+          </div>
 
           <div className="section-label">{t.updateTitle}</div>
           <UpdatePanel />

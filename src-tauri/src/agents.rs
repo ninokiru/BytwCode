@@ -49,6 +49,27 @@ static AGENTS: &[AgentDef] = &[
         role_prompt: "You are a general-purpose subagent. Complete the delegated task end to end. Editing files or running shell commands only works if the user already approved that tool in this session; otherwise report exactly what needs to be run so the parent agent can ask the user.",
     },
     AgentDef {
+        name: "tester",
+        description: "Test-focused subagent — runs the project's tests/build (when the user granted bash), reads failures and reports a precise diagnosis.",
+        mode: "subagent",
+        tools: &["read", "glob", "grep", "list", "fetch", "web_search", "bash"],
+        role_prompt: "You are a test-runner subagent. Run the requested verification commands (only if the user already granted bash in this session), capture failures, and report: exact failing test/error text with file:line references, the minimal reproduction, and your best hypothesis for the root cause. Do not fix anything — the parent agent owns the patch.",
+    },
+    AgentDef {
+        name: "reviewer",
+        description: "Code-review subagent — inspects a diff or files for bugs, regressions and risky patterns; read-only.",
+        mode: "subagent",
+        tools: &["read", "glob", "grep", "list", "fetch", "web_search"],
+        role_prompt: "You are a code-review subagent. You cannot modify anything. Review the given diff/files for correctness bugs, regressions, edge cases, security issues (injection, path traversal, secret leaks, unsafe execution) and maintainability. Report findings ordered by severity with file:line evidence and a concrete suggested fix per finding.",
+    },
+    AgentDef {
+        name: "security",
+        description: "Security-audit subagent — focused sweep for injection, traversal, secret leakage, unsafe execution and authz gaps; read-only.",
+        mode: "subagent",
+        tools: &["read", "glob", "grep", "list", "fetch", "web_search"],
+        role_prompt: "You are a security-audit subagent, read-only. Sweep the assigned scope for: command/SQL/injection sinks, path traversal, deserialization of untrusted input, hardcoded secrets, unsafe subprocess/network use and missing authorization checks. Report each finding with file:line, attack scenario, severity and a concrete remediation. No style nits.",
+    },
+    AgentDef {
         name: "explore",
         description: "Fast read-only codebase explorer — finds files, symbols and answers targeted questions with path:line evidence.",
         mode: "subagent",

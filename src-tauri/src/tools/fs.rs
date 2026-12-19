@@ -233,15 +233,33 @@ pub async fn multi_edit(input: &Value, cwd: &str, restrict: bool) -> Result<Stri
             if replace_all { count } else { 1 }
         ));
     }
+    // Commit phase — best-effort transactional: previous contents of every
+    // file are kept in memory; if any write fails midway, files already
+    // written are rolled back so the batch never lands half-applied.
+    let mut applied: Vec<(String, Option<Vec<u8>>)> = Vec::new();
     for (path, content) in &staged {
         if let Some(parent) = Path::new(path).parent() {
             tokio::fs::create_dir_all(parent)
                 .await
                 .map_err(|e| format!("create dirs for {path}: {e}"))?;
         }
-        tokio::fs::write(path, content)
-            .await
-            .map_err(|e| format!("cannot write {path}: {e}"))?;
+        let prev = tokio::fs::read(path).await.ok();
+        if let Err(e) = tokio::fs::write(path, content).await {
+            for (done_path, prev_bytes) in applied.iter().rev() {
+                match prev_bytes {
+                    Some(b) => {
+                        let _ = tokio::fs::write(done_path, b).await;
+                    }
+                    None => {
+                        let _ = tokio::fs::remove_file(done_path).await;
+                    }
+                }
+            }
+            return Err(format!(
+                "cannot write {path}: {e} — batch rolled back, no file was changed"
+            ));
+        }
+        applied.push((path.clone(), prev));
     }
     Ok(format!(
         "Applied {} edit(s) across {} file(s):\n{}",

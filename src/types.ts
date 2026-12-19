@@ -114,6 +114,8 @@ export interface Settings {
   search_api_key: string;
   /** Substrings (case-insensitive) that block a bash command outright. */
   command_blocklist: string[];
+  /** Restricted bash mode: only allowlisted executables may run (empty = full shell). */
+  bash_allowlist: string[];
   /** Allow file tools outside the session working directory (default false). */
   allow_outside_workspace: boolean;
   /** Canonical project paths whose check_command may run without asking. */
@@ -126,6 +128,10 @@ export interface Settings {
   max_steps: number;
   /** Max identical tool-call repeats per turn before the loop guard (default 3). */
   max_tool_repeats: number;
+  /** Per-turn token budget (estimated, 0 = unlimited). */
+  max_turn_tokens: number;
+  /** Per-turn cost budget in USD (estimated, 0 = unlimited). */
+  max_turn_cost_usd: number;
 }
 
 export type AgentStatus = "idle" | "running" | "waiting_permission" | "error" | "cancelled";

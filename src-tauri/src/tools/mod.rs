@@ -225,6 +225,23 @@ pub async fn execute(name: &str, input: &Value, cwd: &str, restrict: bool) -> Re
 
 /// Tools that modify the system and therefore require user approval.
 /// (`todo_write` only touches session state and is handled in the agent loop.)
+/// Side-effect class for a tool call — drives the resume/unknown-outcome
+/// warning and what the user is told about repeating it.
+/// - `none`: pure reads.
+/// - `reversible`: mutates files, but checkpoints can undo it.
+/// - `external`: hits the world (shell, network) — effects may not be undoable.
+pub fn side_effect_class(tool: &str) -> &'static str {
+    if tool.starts_with("mcp__") {
+        return "external";
+    }
+    match tool {
+        "read" | "glob" | "grep" | "list" | "fetch" | "web_search" | "todo_write" => "none",
+        "write" | "edit" | "multi_edit" => "reversible",
+        "bash" | "task" => "external",
+        _ => "external",
+    }
+}
+
 pub fn is_gated(name: &str) -> bool {
     matches!(name, "write" | "edit" | "multi_edit" | "bash")
 }

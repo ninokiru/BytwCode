@@ -69,6 +69,7 @@ pub async fn create_session(app: AppHandle, cwd: String) -> Result<Session, Stri
         messages: Vec::new(),
         grants: Vec::new(),
         todos: Vec::new(),
+        usage: Default::default(),
     };
     store::save_session(&app, &session)?;
     Ok(session)
@@ -395,9 +396,17 @@ pub async fn list_checkpoints(
 #[tauri::command]
 pub async fn restore_checkpoint(
     app: AppHandle,
+    state: S<'_>,
     session_id: String,
     id: String,
 ) -> Result<Vec<crate::checkpoint::CheckpointMeta>, String> {
+    // Refuse while an agent turn is mutating this project.
+    if state.busy_sessions.lock().unwrap().contains(&session_id) {
+        return Err(
+            "The agent is still running in this session — stop the turn before restoring a checkpoint."
+                .to_string(),
+        );
+    }
     crate::checkpoint::restore(&app, &session_id, &id)?;
     Ok(crate::checkpoint::list(&app, &session_id))
 }
@@ -440,7 +449,9 @@ pub async fn git_commit(
     stage_all: Option<bool>,
 ) -> Result<String, String> {
     let cwd = session_cwd(&app, &session_id)?;
-    crate::git::commit(&cwd, &message, stage_all.unwrap_or(true))
+    // Default OFF: `git add -A` would sweep user edits, build artifacts and
+    // potential secrets into the commit. Staging is an explicit choice.
+    crate::git::commit(&cwd, &message, stage_all.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -582,12 +593,24 @@ pub async fn resume_turn(
     if pending.is_empty() {
         return Err("Nothing to resume — the last turn finished cleanly.".to_string());
     }
+    // Execution journal: a tool that STARTED but never persisted a result has
+    // an unknown outcome — it may have already executed (commit, publish,
+    // delete…). Tell the model to verify before repeating instead of blindly
+    // re-running the side effect.
     let blocks = pending
         .into_iter()
-        .map(|tool_use_id| Block::ToolResult {
-            tool_use_id,
-            content: "[turn was interrupted before this tool ran]. If it is still needed, re-run it; otherwise continue.".to_string(),
-            is_error: true,
+        .map(|tool_use_id| {
+            let content = match crate::journal::status(&app, &session_id, &tool_use_id) {
+                Some(rec) if rec.status == crate::journal::JournalStatus::Started => {
+                    match crate::tools::side_effect_class(&rec.tool) {
+                        "external" => "[turn was interrupted while this EXTERNAL tool was running — its outcome is UNKNOWN and it may have already executed (side effects are NOT undoable). Do NOT blindly re-run it: verify the effect first (read files, git status, output) and only repeat it if verification shows it did not happen.]".to_string(),
+                        "reversible" => "[turn was interrupted while this file-mutating tool was running — its outcome is UNKNOWN. Verify with read/glob what actually landed; if wrong, a checkpoint restore can undo it (UI ⏪), then re-apply correctly.]".to_string(),
+                        _ => "[turn was interrupted while this tool was running]. Re-run it if still needed.".to_string(),
+                    }
+                }
+                _ => "[turn was interrupted before this tool ran]. If it is still needed, re-run it; otherwise continue.".to_string(),
+            };
+            Block::ToolResult { tool_use_id, content, is_error: true }
         })
         .collect();
     session.messages.push(Message::new(Role::User, blocks));

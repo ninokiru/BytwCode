@@ -116,6 +116,10 @@ const en = {
   blocklistLabel: "Bash blocklist (comma-separated substrings)",
   blocklistHint:
     "Commands containing any of these substrings are refused before a permission prompt. Example: rm -rf, format, shutdown.",
+  allowlistLabel: "Bash allowlist (restricted mode)",
+  allowlistHint:
+    "Leave empty = full shell (commands run with your OS privileges). Fill entries like npm, git, cargo to allow only commands starting with those executables — everything else is refused.",
+  gitStageWarn: "adds every change (including yours/secrets) to the commit",
   trustedProjectsLabel: "Trusted projects (check_command)",
   trustedProjectsHint:
     "Projects listed here may run their .bytwcode/config.json check_command automatically after edits. Others ask once (use the scoped button in the permission dialog to trust).",
@@ -163,6 +167,8 @@ const en = {
   maxRepeatsLabel: "Loop guard repeats",
   maxRepeatsHint:
     "How many times the exact same tool call may repeat in a turn before it is refused (default 3).",
+  turnTokensLabel: "Turn token budget (0 = off)",
+  turnCostLabel: "Turn cost budget $ (0 = off)",
   resumeTitle: "Last turn was interrupted mid-tool-call",
   resumeBtn: "Resume turn",
   filesChanged: "Files changed",
@@ -285,6 +291,10 @@ const vi: { [K in keyof typeof en]: string } = {
   blocklistLabel: "Blocklist lệnh bash (phân tách bằng dấu phẩy)",
   blocklistHint:
     "Lệnh chứa bất kỳ chuỗi con nào bị từ chối trước khi hỏi quyền. Ví dụ: rm -rf, format, shutdown.",
+  allowlistLabel: "Bash allowlist (chế độ hạn chế)",
+  allowlistHint:
+    "Để trống = shell đầy đủ (lệnh chạy với quyền OS của bạn). Nhập như npm, git, cargo để chỉ cho phép lệnh bắt đầu bằng các executable đó — còn lại bị từ chối.",
+  gitStageWarn: "đưa mọi thay đổi (kể cả của bạn/secrets) vào commit",
   trustedProjectsLabel: "Dự án tin cậy (check_command)",
   trustedProjectsHint:
     "Các dự án trong danh sách được tự chạy check_command trong .bytwcode/config.json sau khi sửa file. Dự án khác sẽ hỏi một lần (dùng nút theo phạm vi trong hộp thoại quyền để tin cậy).",
@@ -332,6 +342,8 @@ const vi: { [K in keyof typeof en]: string } = {
   maxRepeatsLabel: "Loop guard (số lần lặp)",
   maxRepeatsHint:
     "Số lần lặp lại y hệt một tool call trong turn trước khi bị từ chối (mặc định 3).",
+  turnTokensLabel: "Ngân sách token mỗi turn (0 = tắt)",
+  turnCostLabel: "Ngân sách chi phí mỗi turn $ (0 = tắt)",
   resumeTitle: "Turn trước bị ngắt giữa tool call",
   resumeBtn: "Tiếp tục turn",
   filesChanged: "File đã sửa",

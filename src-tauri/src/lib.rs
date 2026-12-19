@@ -1,9 +1,11 @@
 mod agent;
 mod agents;
+mod capabilities;
 mod checkpoint;
 mod commands;
 mod compact;
 mod git;
+mod journal;
 mod mcp;
 mod models;
 mod project;
@@ -18,6 +20,9 @@ use std::sync::{Arc, Mutex, atomic::AtomicBool};
 pub struct AppState {
     pub pending: Mutex<HashMap<String, models::PendingPermission>>,
     pub cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Sessions with a live agent turn — checkpoint restore refuses these so
+    /// the filesystem never desyncs from an in-flight run.
+    pub busy_sessions: Mutex<std::collections::HashSet<String>>,
 }
 
 impl AppState {
@@ -25,6 +30,7 @@ impl AppState {
         AppState {
             pending: Mutex::new(HashMap::new()),
             cancels: Mutex::new(HashMap::new()),
+            busy_sessions: Mutex::new(std::collections::HashSet::new()),
         }
     }
 }

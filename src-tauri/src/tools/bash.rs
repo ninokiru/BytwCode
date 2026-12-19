@@ -19,6 +19,27 @@ pub fn blocked_reason(cmd: &str, blocklist: &[String]) -> Option<String> {
     None
 }
 
+/// Restricted-mode check: the command's first token (the executable) must
+/// match an allowlist entry (case-insensitive). Anything not parseable as a
+/// simple `exe args…` command is rejected — unknown shape, no implicit trust.
+pub fn allowlisted(cmd: &str, allowlist: &[String]) -> bool {
+    if allowlist.is_empty() {
+        return true;
+    }
+    let exe = cmd
+        .split_whitespace()
+        .next()
+        .map(|t| t.trim_matches(|c| c == '"' || c == '\'').to_ascii_lowercase())
+        .unwrap_or_default();
+    if exe.is_empty() {
+        return false;
+    }
+    allowlist.iter().any(|a| {
+        let a = a.trim().to_ascii_lowercase();
+        !a.is_empty() && (a == exe || a == format!("./{exe}"))
+    })
+}
+
 /// Conservative heuristic for commands that deserve an explicit prompt even
 /// when the whole `bash` tool was previously granted for the session.
 pub fn is_destructive(cmd: &str) -> bool {

@@ -35,7 +35,8 @@ export function TopBar() {
   const [gitBody, setGitBody] = useState<string>("");
   const [gitBranchName, setGitBranchName] = useState<string>("");
   const [commitMsg, setCommitMsg] = useState("");
-  const [stageAll, setStageAll] = useState(true);
+  // Default OFF — `git add -A` would sweep user edits / secrets into commits.
+  const [stageAll, setStageAll] = useState(false);
 
   const busy = data?.status === "running" || data?.status === "waiting_permission";
   const sid = data?.session.id ?? null;
@@ -221,7 +222,7 @@ export function TopBar() {
                     value={commitMsg}
                     onChange={(e) => setCommitMsg(e.target.value)}
                   />
-                  <label className="check-row">
+                  <label className="check-row" title={t.gitStageWarn}>
                     <input type="checkbox" checked={stageAll} onChange={(e) => setStageAll(e.target.checked)} />
                     <span>{t.gitStageAll}</span>
                   </label>

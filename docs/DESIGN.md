@@ -477,6 +477,32 @@ Thêm sau §10.1–10.3 (chi tiết tool ở §4.4, stream ở §4.3):
   theme, ngôn ngữ, /compact) với điều hướng bàn phím — `Palette.tsx` mount trong `App.tsx`.
 - **File Change Panel:** panel ⏪ liệt kê thêm tổng hợp file agent đã sửa trong session (union các
   checkpoint path).
+
+### 10.8 Đợt 6 — Model orchestration, turn budget, verification pipeline
+
+- **Capability registry (`src-tauri/src/capabilities.rs`):** bảng builtin theo prefix model
+  (`claude-*`, `gpt-5`, `o3/o4/o1`, `deepseek-*`, `gemini-2/3`, `qwen3`, `glm-4`, `kimi-k2`,
+  `grok-4`, `llama-4`, `mistral-large`) với tools/parallel_tools/vision/reasoning/context_window/
+  max_output; override thủ công per-model trong `<appData>/model_caps.json` (override thắng builtin).
+  `run_turn` AND capabilities model với checkbox provider (checkbox = hard gate), và
+  `context_limit = min(settings, caps.context_window)` khi model khai báo.
+- **Turn budget:** `Settings.max_turn_tokens` / `max_turn_cost_usd` (0 = tắt) — cộng dồn usage ước
+  lượng sau mỗi step; vượt thì dừng turn sạch kèm báo cáo token/tiền đã tiêu.
+- **Verification pipeline (`project.rs::verification_steps`):** `.bytwcode/config.json` hỗ trợ
+  `verification_profile` (quick/standard/full/custom) + `verification_commands`; tự phát hiện
+  lệnh theo marker dự án (Cargo.toml → cargo fmt/clippy/test; package.json scripts → lint/typecheck/
+  test; pyproject → ruff/pytest; go.mod → go vet/test). Auto-check chạy pipeline theo thứ tự,
+  **dừng ở step fail đầu** để model sửa rồi verify lại; fallback về `check_command` cũ.
+- **Tool side-effect class (`tools::side_effect_class`):** none / reversible (write/edit/multi_edit —
+  undo được bằng checkpoint) / external (bash, task, mcp__*). Journal + resume dùng class để cảnh
+  báo đúng mức: external → outcome UNKNOWN, không được re-run mù; reversible → verify rồi restore
+  checkpoint nếu cần.
+- **Artifact output:** tool output > 40k ký tự → ghi nguyên bản vào
+  `appData/artifacts/<session>/<tool_use_id>.txt`, model chỉ nhận head 8k + tail 2k + đường dẫn —
+  log build dài không nuốt context.
+- **Subagent roles mới:** `tester` (chạy test khi bash đã grant, báo chẩn đoán file:line), `reviewer`
+  (review diff/tệp, chỉ đọc), `security` (audit injection/traversal/secrets, chỉ đọc) — hiện trong
+  Settings để gắn model riêng như subagent khác.
 - **Vision (`Block::Image { media_type, data }`, `ImageAttachment`):** composer kéo-thả / paste /
   nút 📎 (tối đa 8 ảnh, 8 MB/ảnh, preview + xoá); `send_message(..., attachments?)` chuẩn hoá base64
   (bỏ prefix `data:`), lưu cùng message user; Anthropic `block_to_json` → `type:image` source base64;
