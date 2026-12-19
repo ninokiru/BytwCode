@@ -729,6 +729,33 @@ async fn exec_tool(
     if tname == "task" {
         return run_task(ctx, tid, tinput).await;
     }
+    if tname == "git_status" {
+        let cwd = ctx.cwd.clone();
+        return tauri::async_runtime::spawn_blocking(move || crate::git::status(&cwd))
+            .await
+            .map_err(|e| format!("git_status task failed: {e}"))?
+            .map(|s| tools::cap_output(&s));
+    }
+    if tname == "git_diff" {
+        let cwd = ctx.cwd.clone();
+        let staged = tools::opt_bool(tinput, "staged");
+        return tauri::async_runtime::spawn_blocking(move || crate::git::diff(&cwd, staged))
+            .await
+            .map_err(|e| format!("git_diff task failed: {e}"))?
+            .map(|s| tools::cap_output(&s));
+    }
+    if tname == "git_log" {
+        let cwd = ctx.cwd.clone();
+        let limit = tinput
+            .get("limit")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(15)
+            .clamp(1, 50) as usize;
+        return tauri::async_runtime::spawn_blocking(move || crate::git::log(&cwd, limit))
+            .await
+            .map_err(|e| format!("git_log task failed: {e}"))?
+            .map(|s| tools::cap_output(&s));
+    }
     if is_mcp {
         return crate::mcp::call_tool(&ctx.settings.mcp_servers, tname, tinput).await;
     }

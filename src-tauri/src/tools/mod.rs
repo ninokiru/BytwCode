@@ -27,6 +27,31 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
+            name: "git_status".into(),
+            description: "Show git status (short format) for the working directory. Read-only; no shell prompt needed.".into(),
+            parameters: json!({ "type": "object", "properties": {} }),
+        },
+        ToolDef {
+            name: "git_diff".into(),
+            description: "Show git diff for the working directory (unstaged by default, or staged when staged=true). Read-only.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "staged": { "type": "boolean", "description": "Show staged changes (default false)" }
+                }
+            }),
+        },
+        ToolDef {
+            name: "git_log".into(),
+            description: "Show recent git commit history (oneline) for the working directory. Read-only.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "description": "Number of commits to show (default 15, max 50)" }
+                }
+            }),
+        },
+        ToolDef {
             name: "write".into(),
             description: "Create or overwrite a file with the given content. Parent directories are created automatically.".into(),
             parameters: json!({
@@ -258,7 +283,7 @@ pub fn side_effect_class(tool: &str) -> &'static str {
     }
     match tool {
         "read" | "glob" | "grep" | "list" | "fetch" | "web_search" | "todo_write"
-        | "find_symbol" | "code_refs" => "none",
+        | "find_symbol" | "code_refs" | "git_status" | "git_diff" | "git_log" => "none",
         "write" | "edit" | "multi_edit" => "reversible",
         "bash" | "task" => "external",
         _ => "external",

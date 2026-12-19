@@ -24,6 +24,7 @@ static AGENTS: &[AgentDef] = &[
         tools: &[
             "read", "glob", "grep", "list", "fetch", "web_search", "todo_write", "write", "edit",
             "multi_edit", "bash", "task", "find_symbol", "code_refs",
+            "git_status", "git_diff", "git_log",
         ],
         role_prompt: "You are in build mode: inspect the codebase with the tools, make changes directly, run commands to verify your work, and hand off self-contained research to subagents when it would flood the main conversation.",
     },
