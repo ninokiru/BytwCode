@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore, useT } from "../store";
+import { Icon } from "./Icon";
 import type { ProviderConfig, ProviderKind, Settings } from "../types";
 import { UpdatePanel } from "./UpdateUI";
 
@@ -215,7 +216,7 @@ export function SettingsModal() {
   return (
     <div className="overlay">
       <div className="modal settings-modal">
-        <div className="modal-title">⚙ {t.settings}</div>
+        <div className="modal-title"><Icon name="gear" size={17} /> {t.settings}</div>
 
         <div className="settings-scroll">
           <div className="section-label">{t.providersSection}</div>

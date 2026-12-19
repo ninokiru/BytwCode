@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore, useT } from "../store";
 import { Mark } from "./Mark";
+import { Icon } from "./Icon";
 import type { ImageAttachment, Message } from "../types";
 import { Markdown } from "./Markdown";
 import { MessageView, type ToolResults } from "./MessageView";
@@ -441,7 +442,7 @@ export function Chat() {
     <div className="chat">
       {interrupted && (
         <div className="resume-bar">
-          <span>⚠ {t.resumeTitle}</span>
+          <span className="resume-warn"><Icon name="warn" size={14} /> {t.resumeTitle}</span>
           <button className="primary" onClick={() => void resumeTurn()}>
             {t.resumeBtn}
           </button>

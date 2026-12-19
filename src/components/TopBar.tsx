@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Icon } from "./Icon";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore, useT, showError } from "../store";
 import type { CheckpointMeta, SessionUsage } from "../types";
@@ -117,10 +118,10 @@ export function TopBar() {
         {folder && (
           <>
             <span className="cwd-badge" title={cwd ?? undefined}>
-              📁 {folder}
+              <Icon name="folder" size={13} /> {folder}
             </span>
             <button className="icon-btn" title={t.changeFolder} onClick={() => void changeCwd()}>
-              ↺
+              <Icon name="refresh" size={14} />
             </button>
           </>
         )}
@@ -136,7 +137,7 @@ export function TopBar() {
                 if (next) void loadCheckpoints();
               }}
             >
-              ⏪
+              <Icon name="rewind" size={15} />
             </button>
             {cpOpen && (
               <div className="grants-panel">
@@ -152,7 +153,7 @@ export function TopBar() {
                       title={t.checkpointRestore}
                       onClick={() => void restore(c.id)}
                     >
-                      ⟲
+                      <Icon name="restore" size={14} />
                     </button>
                   </div>
                 ))}
@@ -187,7 +188,7 @@ export function TopBar() {
                 void openGit();
               }}
             >
-              ⑂
+              <Icon name="branch" size={15} />
             </button>
             {gitOpen && (
               <div className="grants-panel git-panel">
@@ -212,7 +213,7 @@ export function TopBar() {
                     {t.gitDiff}
                   </button>
                   <button className="icon-btn" title={t.gitRefresh} onClick={() => void loadGit(gitTab)}>
-                    ⟳
+                    <Icon name="refresh" size={13} />
                   </button>
                 </div>
                 <pre className="git-body">{gitBody || t.gitNotRepo}</pre>
@@ -259,7 +260,7 @@ export function TopBar() {
                 setGitOpen(false);
               }}
             >
-              🛡 {grants.length}
+              <Icon name="shield" size={15} /> {grants.length}
             </button>
             {grantsOpen && (
               <div className="grants-panel">
@@ -272,7 +273,7 @@ export function TopBar() {
                       title={t.revokeAll}
                       onClick={() => void revokeGrant(g)}
                     >
-                      ✕
+                      <Icon name="close" size={13} />
                     </button>
                   </div>
                 ))}
@@ -354,7 +355,7 @@ export function TopBar() {
         </select>
         {(!settings || settings.providers.length === 0) && (
           <button className="icon-btn" onClick={openSettings} title={t.settings}>
-            ⚙
+            <Icon name="gear" size={15} />
           </button>
         )}
       </div>

@@ -1,19 +1,20 @@
 import { useEffect, useState } from "react";
 import { useT } from "../store";
 import type { StreamTool } from "../store";
+import { Icon, type IconName } from "./Icon";
 
-const TOOL_ICONS: Record<string, string> = {
-  read: "📄",
-  write: "✏️",
-  edit: "📝",
-  multi_edit: "🧩",
-  bash: "⚡",
-  glob: "🔍",
-  grep: "🔎",
-  list: "📁",
-  fetch: "🌐",
-  todo_write: "✅",
-  task: "🧭",
+const TOOL_ICONS: Record<string, IconName> = {
+  read: "file",
+  write: "pen",
+  edit: "pen",
+  multi_edit: "code",
+  bash: "terminal",
+  glob: "search",
+  grep: "search",
+  list: "folder",
+  fetch: "globe",
+  todo_write: "checklist",
+  task: "users",
 };
 
 function summarize(name: string, input: unknown): string {
@@ -85,7 +86,7 @@ export function ToolCard({
     <div className={`tool-card${isError && !running ? " tool-error" : ""}`}>
       <button className="tool-head" onClick={() => setOpen(!open)}>
         <span className={`tool-chevron${open ? " open" : ""}`}>▸</span>
-        <span className="tool-icon">{TOOL_ICONS[name] ?? "🔧"}</span>
+        <span className="tool-icon"><Icon name={TOOL_ICONS[name] ?? "code"} size={13} /></span>
         <span className="tool-name">{name}</span>
         <span className="tool-summary">{summarize(name, input)}</span>
         <span className={dotClass} />

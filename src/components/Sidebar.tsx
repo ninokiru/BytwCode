@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useStore, useT } from "../store";
+import { Icon } from "./Icon";
 import { Mark } from "./Mark";
 
 export function Sidebar() {
@@ -35,7 +36,9 @@ export function Sidebar() {
               onClick={() => void selectSession(s.id)}
             >
               <div className="session-title">{s.title}</div>
-              <div className="session-sub">📁 {folder}</div>
+              <div className="session-sub">
+                <Icon name="folder" size={12} /> {folder}
+              </div>
               <button
                 className={`session-delete${confirmId === s.id ? " sure" : ""}`}
                 title={t.deleteSession}
@@ -52,7 +55,7 @@ export function Sidebar() {
                   }
                 }}
               >
-                {confirmId === s.id ? t.sure : "✕"}
+                {confirmId === s.id ? t.sure : <Icon name="close" size={13} />}
               </button>
             </div>
           );
@@ -61,10 +64,10 @@ export function Sidebar() {
       </div>
       <div className="sidebar-footer">
         <button className="sidebar-settings" onClick={openSettings}>
-          ⚙ {t.settings}
+          <Icon name="gear" size={15} /> {t.settings}
         </button>
         <button className="icon-btn small" title={t.theme} onClick={toggleTheme}>
-          {theme === "light" ? "🌙" : "☀️"}
+          <Icon name={theme === "light" ? "moon" : "sun"} size={15} />
         </button>
         <button className="lang-toggle" title={t.language} onClick={toggleLang}>
           <span className={lang === "en" ? "on" : ""}>EN</span>
