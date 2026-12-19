@@ -6,7 +6,20 @@ use serde_json::{json, Map, Value};
 use std::time::Duration;
 use tokio::sync::mpsc::Sender;
 
-fn message_to_json(m: &Message) -> Vec<Value> {
+/// Only replay `reasoning_content` to providers/models known to expect or
+/// require it on tool-call assistant turns (Kimi/Moonshot, DeepSeek, GLM).
+fn supports_reasoning_replay(cfg: &ProviderConfig, model: &str) -> bool {
+    let m = model.to_ascii_lowercase();
+    let u = cfg.base_url.to_ascii_lowercase();
+    m.contains("kimi")
+        || m.contains("deepseek")
+        || m.contains("glm")
+        || u.contains("moonshot")
+        || u.contains("deepseek")
+        || u.contains("bigmodel")
+}
+
+fn message_to_json(m: &Message, replay_reasoning: bool) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     match m.role {
         crate::models::Role::User => {
@@ -93,7 +106,7 @@ fn message_to_json(m: &Message) -> Vec<Value> {
             if !tool_calls.is_empty() {
                 obj.insert("tool_calls".into(), json!(tool_calls));
                 // Kimi K2 / DeepSeek / GLM thinking APIs require reasoning_content on tool-call turns.
-                if !reasoning.is_empty() {
+                if replay_reasoning && !reasoning.is_empty() {
                     obj.insert("reasoning_content".into(), json!(reasoning));
                 }
             }
@@ -142,8 +155,9 @@ pub async fn stream(
     };
 
     let mut msgs: Vec<Value> = vec![json!({ "role": "system", "content": system })];
+    let replay_reasoning = supports_reasoning_replay(cfg, model);
     for m in messages {
-        msgs.extend(message_to_json(m));
+        msgs.extend(message_to_json(m, replay_reasoning));
     }
 
     let mut body = json!({
@@ -215,8 +229,20 @@ pub async fn stream(
 
     let mut stream = resp.bytes_stream();
     let mut sse = SseBuffer::new();
+    let mut saw_finish = false;
 
-    while let Some(chunk) = stream.next().await {
+    loop {
+        let next_chunk = if saw_finish {
+            // Grace window for trailing usage/metadata chunks after finish_reason;
+            // prevents hanging if a gateway keeps the connection open without [DONE].
+            match tokio::time::timeout(Duration::from_secs(3), stream.next()).await {
+                Ok(Some(c)) => Some(c),
+                Ok(None) | Err(_) => break,
+            }
+        } else {
+            stream.next().await
+        };
+        let Some(chunk) = next_chunk else { break };
         let chunk = chunk.map_err(|e| format!("stream error: {e}"))?;
         for data in sse.push(&chunk) {
             if data == "[DONE]" {
@@ -274,8 +300,9 @@ pub async fn stream(
                     }
                 }
             }
-            // Don't exit early on finish_reason; wait for [DONE] or EOF so trailing
-            // metadata/usage chunks from OpenAI-compatible providers are not dropped.
+            if choice["finish_reason"].as_str().is_some() {
+                saw_finish = true;
+            }
         }
     }
     tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;

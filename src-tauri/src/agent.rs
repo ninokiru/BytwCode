@@ -1089,8 +1089,10 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
                     };
                     if let Err(je) = jres {
                         eprintln!("[journal] mark_completed failed for {tid}: {je}");
+                        out.map(|s| format!("{s}\n\n[warning: journal completion write failed ({je}) — verify state before repeating this action]"))
+                    } else {
+                        out
                     }
-                    out
                 };
                 unlock_paths(&parent.state, &parent.sid, &mutation_paths);
                 let is_error = output.is_err();
@@ -1239,9 +1241,24 @@ pub async fn run_turn(
             .remove(&sid)
             .unwrap_or_default();
         if !queued.is_empty() {
-            session.messages.extend(queued);
+            session.messages.extend(queued.clone());
             session.updated_at = crate::models::now_rfc3339();
-            let _ = store::save_session(&app, &session);
+            if let Err(e) = store::save_session(&app, &session) {
+                // Re-queue at the front so messages are never lost on write failure.
+                let mut map = state.pending_messages.lock().unwrap();
+                let entry = map.entry(sid.clone()).or_default();
+                let mut restored = queued;
+                restored.append(entry);
+                *entry = restored;
+                drop(map);
+                emit(
+                    &app,
+                    "agent://error",
+                    json!({ "session": sid, "message": format!("failed to persist queued messages: {e}") }),
+                );
+                emit(&app, "agent://status", json!({ "session": sid, "state": "error" }));
+                return;
+            }
         }
         let cwd = session.cwd.clone();
         let mut system = with_project_rules(system_prompt(&cwd, agent_def), &cwd);
@@ -1688,8 +1705,10 @@ pub async fn run_turn(
                         };
                         if let Err(je) = jres {
                             eprintln!("[journal] mark_completed failed for {tid}: {je}");
+                            out.map(|s| format!("{s}\n\n[warning: journal completion write failed ({je}) — verify state before repeating this action]"))
+                        } else {
+                            out
                         }
-                        out
                     };
                     let is_error = output.is_err();
                     let content = match output {

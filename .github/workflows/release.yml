@@ -36,9 +36,10 @@ jobs:
           # Skip only when a PUBLISHED release for this version already exists
           # (exact tag "v$VERSION" or date-coded "v$VERSION-B*"). Drafts and
           # deleted tags never block a build.
+          ESCAPED_VERSION=$(printf '%s' "$VERSION" | sed 's/[.[\*^$()+?{|]/\\&/g')
           PUBLISHED=$(gh api "repos/${{ github.repository }}/releases?per_page=100" \
-            -q '[.[] | select(.draft == false) | .tag_name]' \
-            | grep -cE "^v$VERSION( -|$)|^v$VERSION$" || true)
+            -q '.[] | select(.draft == false) | .tag_name' \
+            | grep -cE "^v${ESCAPED_VERSION}(-|$)" || true)
           if [ "$PUBLISHED" != "0" ]; then
             echo "a published release for v$VERSION already exists — skip"
             RELEASE=no
