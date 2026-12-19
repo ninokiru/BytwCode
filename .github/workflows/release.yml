@@ -1,17 +1,46 @@
 name: Release
 
+# Auto-release on version bump: every push to main is checked against the
+# version in src-tauri/tauri.conf.json — if no git tag AND no release
+# (draft included) exists for that version, the build runs and the tag is
+# pushed after success. Manual dispatch always builds.
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  check-version:
+    name: Version bump?
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      should_release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(jq -r .version src-tauri/tauri.conf.json)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          RELEASE=yes
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "tag v$VERSION already exists — skip"
+            RELEASE=no
+          elif gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "release v$VERSION already exists (draft included) — skip"
+            RELEASE=no
+          fi
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build (${{ matrix.platform }})
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'yes'
     strategy:
       fail-fast: false
       matrix:
@@ -45,3 +74,12 @@ jobs:
           # NSIS setup.exe is preferred because updater installMode is "passive".
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
+
+      # Mark the version as released only after a successful build, so a
+      # failed build can be retried by re-pushing without touching versions.
+      - name: Tag released version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "v${{ needs.check-version.outputs.version }}"
+          git push origin "v${{ needs.check-version.outputs.version }}"
