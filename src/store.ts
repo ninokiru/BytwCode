@@ -361,9 +361,10 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   newSession: async () => {
-    const cwd = await invoke<string | null>("pick_folder");
-    if (!cwd) return;
-    const session = await invoke<Session>("create_session", { cwd });
+    // No folder picker — start chatting immediately (opencode-style). The
+    // working directory defaults to the last used one (or home) and can be
+    // changed any time from the top bar.
+    const session = await invoke<Session>("create_session", { cwd: null });
     await get().refreshSessions();
     set({
       activeId: session.id,

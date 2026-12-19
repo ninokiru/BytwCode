@@ -132,3 +132,20 @@ fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| format!("rename {}: {e}", path.display()))?;
     Ok(())
 }
+
+/// Most recent session's working directory — used as the default for new
+/// sessions when the user skips the folder picker.
+pub fn last_cwd(app: &AppHandle) -> Option<String> {
+    list_sessions(app).ok()?.into_iter().next().map(|m| m.cwd)
+}
+
+pub fn home_dir() -> String {
+    #[cfg(windows)]
+    {
+        return std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\".to_string());
+    }
+    #[cfg(not(windows))]
+    {
+        return std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
+    }
+}

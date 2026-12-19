@@ -59,7 +59,14 @@ pub async fn get_session(app: AppHandle, id: String) -> Result<Option<Session>, 
 }
 
 #[tauri::command]
-pub async fn create_session(app: AppHandle, cwd: String) -> Result<Session, String> {
+pub async fn create_session(app: AppHandle, cwd: Option<String>) -> Result<Session, String> {
+    // Folder is OPTIONAL (opencode-style): fall back to the most recent
+    // session's cwd, then the home dir. The user can change it any time from
+    // the top bar.
+    let cwd = match cwd {
+        Some(c) if !c.trim().is_empty() => c,
+        _ => store::last_cwd(&app).unwrap_or_else(store::home_dir),
+    };
     let session = Session {
         id: uuid::Uuid::new_v4().to_string(),
         title: "New chat".into(),
