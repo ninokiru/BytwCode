@@ -16,6 +16,30 @@ const PRESETS: Record<ProviderKind, { placeholder: string; hint: string }> = {
   },
 };
 
+interface QuickPreset {
+  label: string;
+  name: string;
+  kind: ProviderKind;
+  base_url: string;
+  api_key: string;
+  models: string[];
+}
+
+const QUICK_PRESETS: QuickPreset[] = [
+  { label: "Claude", name: "Anthropic", kind: "anthropic", base_url: "https://api.anthropic.com", api_key: "", models: ["claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"] },
+  { label: "OpenAI", name: "OpenAI", kind: "openai", base_url: "https://api.openai.com/v1", api_key: "", models: ["gpt-5.1", "gpt-5", "gpt-4.1", "o4-mini"] },
+  { label: "DeepSeek", name: "DeepSeek", kind: "openai", base_url: "https://api.deepseek.com", api_key: "", models: ["deepseek-chat", "deepseek-reasoner"] },
+  { label: "Qwen", name: "Qwen (DashScope)", kind: "openai", base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1", api_key: "", models: ["qwen3-coder-plus", "qwen-max", "qwen-plus", "qwen3-vl-plus"] },
+  { label: "GLM", name: "GLM (Zhipu)", kind: "openai", base_url: "https://open.bigmodel.cn/api/paas/v4", api_key: "", models: ["glm-4.6", "glm-4.5", "glm-4.5-air", "glm-4-flash"] },
+  { label: "Gemini", name: "Gemini", kind: "openai", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", api_key: "", models: ["gemini-2.5-pro", "gemini-2.5-flash"] },
+  { label: "Kimi", name: "Kimi (Moonshot)", kind: "openai", base_url: "https://api.moonshot.ai/v1", api_key: "", models: ["kimi-k2-0905-preview", "moonshot-v1-128k"] },
+  { label: "OpenRouter", name: "OpenRouter", kind: "openai", base_url: "https://openrouter.ai/api/v1", api_key: "", models: [] },
+  { label: "Groq", name: "Groq", kind: "openai", base_url: "https://api.groq.com/openai/v1", api_key: "", models: ["llama-3.3-70b-versatile", "qwen-2.5-coder-32b"] },
+  { label: "Together", name: "Together", kind: "openai", base_url: "https://api.together.xyz/v1", api_key: "", models: [] },
+  { label: "Ollama", name: "Ollama (local)", kind: "openai", base_url: "http://localhost:11434/v1", api_key: "", models: ["qwen3-coder:30b", "llama3.2"] },
+  { label: "LM Studio", name: "LM Studio (local)", kind: "openai", base_url: "http://localhost:1234/v1", api_key: "", models: [] },
+];
+
 interface McpDraft {
   name: string;
   command: string;
@@ -211,6 +235,23 @@ export function SettingsModal() {
   };
 
   const modelPairs = cleanModels(draft);
+
+  const addPreset = (p: QuickPreset) => {
+    setDraft((d) => {
+      let name = p.name;
+      let n = 2;
+      while (d.providers.some((x) => x.name === name)) {
+        name = `${p.name} ${n++}`;
+      }
+      return {
+        ...d,
+        providers: [
+          ...d.providers,
+          { name, kind: p.kind, base_url: p.base_url, api_key: p.api_key, models: p.models },
+        ],
+      };
+    });
+  };
   const subagents = agents.filter((a) => a.mode === "subagent");
 
   return (
@@ -220,6 +261,13 @@ export function SettingsModal() {
 
         <div className="settings-scroll">
           <div className="section-label">{t.providersSection}</div>
+          <div className="preset-row">
+            {QUICK_PRESETS.map((p) => (
+              <button key={p.label} type="button" className="preset-chip" onClick={() => addPreset(p)}>
+                + {p.label}
+              </button>
+            ))}
+          </div>
           {draft.providers.length === 0 && <div className="empty-hint">{t.noProvidersHint}</div>}
           {draft.providers.map((p, i) => (
             <div key={i} className="provider-card">

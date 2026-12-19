@@ -1340,6 +1340,33 @@ pub async fn run_turn(
         session.usage.prompt_tokens += prompt_tokens;
         session.usage.completion_tokens += completion_tokens;
         session.usage.cost_usd += step_cost;
+        session.usage.requests += 1;
+        {
+            let mu = session.usage.by_model.entry(model.clone()).or_default();
+            mu.prompt_tokens += prompt_tokens;
+            mu.completion_tokens += completion_tokens;
+            mu.cost_usd += step_cost;
+            mu.requests += 1;
+        }
+        {
+            let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
+            let du = session.usage.by_day.entry(day).or_default();
+            du.prompt_tokens += prompt_tokens;
+            du.completion_tokens += completion_tokens;
+            du.cost_usd += step_cost;
+            du.requests += 1;
+        }
+        session.usage.recent.insert(
+            0,
+            crate::models::UsageEvent {
+                ts: crate::models::now_rfc3339(),
+                model: model.clone(),
+                prompt_tokens,
+                completion_tokens,
+                cost_usd: step_cost,
+            },
+        );
+        session.usage.recent.truncate(50);
         emit(
             &app,
             "agent://usage",

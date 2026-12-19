@@ -24,10 +24,29 @@ export interface TodoItem {
   priority?: string;
 }
 
+export interface ModelUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  cost_usd: number;
+  requests: number;
+}
+
+export interface UsageEvent {
+  ts: string;
+  model: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  cost_usd: number;
+}
+
 export interface SessionUsage {
   prompt_tokens: number;
   completion_tokens: number;
   cost_usd: number;
+  requests?: number;
+  by_model?: Record<string, ModelUsage>;
+  by_day?: Record<string, ModelUsage>;
+  recent?: UsageEvent[];
 }
 
 export interface Session {

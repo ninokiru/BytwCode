@@ -27,6 +27,7 @@ export function TopBar() {
   const changeCwd = useStore((s) => s.changeCwd);
   const stop = useStore((s) => s.stop);
   const openSettings = useStore((s) => s.openSettings);
+  const openUsage = useStore((s) => s.openUsage);
   const revokeGrant = useStore((s) => s.revokeGrant);
   const [grantsOpen, setGrantsOpen] = useState(false);
   const [cpOpen, setCpOpen] = useState(false);
@@ -290,7 +291,9 @@ export function TopBar() {
         {usage && (usage.prompt_tokens > 0 || usage.completion_tokens > 0) && (
           <span
             className="usage-chip"
-            title={`${fmtTokens(usage.prompt_tokens)} in / ${fmtTokens(usage.completion_tokens)} out · ~${fmtCost(usage.cost_usd)} (estimated)`}
+            role="button"
+            title={`${fmtTokens(usage.prompt_tokens)} in / ${fmtTokens(usage.completion_tokens)} out · ~${fmtCost(usage.cost_usd)} (estimated) — click for details`}
+            onClick={openUsage}
           >
             {fmtTokens(usage.prompt_tokens)}→{fmtTokens(usage.completion_tokens)} · {fmtCost(usage.cost_usd)}
           </span>

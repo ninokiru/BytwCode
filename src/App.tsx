@@ -5,6 +5,7 @@ import { TopBar } from "./components/TopBar";
 import { Chat } from "./components/Chat";
 import { PermissionModal } from "./components/PermissionModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { UsageModal } from "./components/UsageModal";
 import { UpdateBanner } from "./components/UpdateUI";
 import { Palette } from "./components/Palette";
 
@@ -14,6 +15,7 @@ export default function App() {
   const settingsOpen = useStore((s) => s.settingsOpen);
   const lastError = useStore((s) => s.lastError);
   const theme = useStore((s) => s.theme);
+  const usageOpen = useStore((s) => s.usageOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
@@ -46,6 +48,7 @@ export default function App() {
       </div>
       {permissionReq && <PermissionModal />}
       {settingsOpen && <SettingsModal />}
+      {usageOpen && <UsageModal />}
       {paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
       {lastError && <div className="toast error">⚠ {lastError}</div>}
     </div>

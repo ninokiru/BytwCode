@@ -75,6 +75,45 @@ pub struct SessionUsage {
     pub completion_tokens: u64,
     #[serde(default)]
     pub cost_usd: f64,
+    /// Number of LLM requests made in this session.
+    #[serde(default)]
+    pub requests: u64,
+    /// Breakdown per model name.
+    #[serde(default)]
+    pub by_model: HashMap<String, ModelUsage>,
+    /// Breakdown per UTC day (YYYY-MM-DD).
+    #[serde(default)]
+    pub by_day: HashMap<String, ModelUsage>,
+    /// Most recent individual requests, newest first (capped).
+    #[serde(default)]
+    pub recent: Vec<UsageEvent>,
+}
+
+/// Aggregate usage for one model (or one day).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ModelUsage {
+    #[serde(default)]
+    pub prompt_tokens: u64,
+    #[serde(default)]
+    pub completion_tokens: u64,
+    #[serde(default)]
+    pub cost_usd: f64,
+    #[serde(default)]
+    pub requests: u64,
+}
+
+/// One individual LLM request.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsageEvent {
+    pub ts: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub prompt_tokens: u64,
+    #[serde(default)]
+    pub completion_tokens: u64,
+    #[serde(default)]
+    pub cost_usd: f64,
 }
 
 /// Rough USD per 1M tokens (input, output) by model-name prefix. Displayed as

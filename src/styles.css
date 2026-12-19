@@ -1462,6 +1462,7 @@ select.full {
   user-select: text;
 }
 .usage-chip {
+  cursor: pointer;
   font-size: 11px;
   color: var(--muted);
   border: 1px solid var(--border);
@@ -1609,4 +1610,122 @@ select.full {
 .diff-more {
   color: var(--muted);
   font-style: italic;
+}
+
+/* ===== Usage & statistics panel ===== */
+.usage-modal {
+  width: 640px;
+}
+.usage-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.stat-tile {
+  background: var(--panel2);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.stat-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--accent);
+  font-family: var(--mono);
+}
+.stat-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-family: var(--mono);
+}
+.usage-table th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 11px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.usage-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.usage-table th:not(:first-child),
+.usage-table td:not(:first-child) {
+  text-align: right;
+}
+.usage-key {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-empty {
+  color: var(--muted);
+  font-size: 12.5px;
+  padding: 10px 2px;
+}
+.usage-recent {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+}
+.usage-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-family: var(--mono);
+  border-bottom: 1px solid var(--border-soft);
+}
+.usage-row:last-child {
+  border-bottom: none;
+}
+.usage-time {
+  color: var(--muted);
+  min-width: 70px;
+}
+.usage-model {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-io {
+  color: var(--muted);
+}
+.usage-cost {
+  min-width: 60px;
+  text-align: right;
+  color: var(--accent);
+}
+
+/* ===== Provider quick-add presets ===== */
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+.preset-chip {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel2);
+  transition: border-color 0.12s, background 0.12s;
+}
+.preset-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft, var(--panel2));
 }

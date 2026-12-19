@@ -80,6 +80,7 @@ interface Store {
   data: Record<string, SessionData>;
   permissionReq: PermissionRequest | null;
   settingsOpen: boolean;
+  usageOpen: boolean;
   selectedModel: { provider: string; model: string } | null;
   selectedAgent: string;
   agents: AgentInfo[];
@@ -116,6 +117,8 @@ interface Store {
   checkUpdate: () => Promise<void>;
   installUpdate: () => Promise<void>;
   openSettings: () => void;
+  openUsage: () => void;
+  closeUsage: () => void;
   closeSettings: () => void;
 }
 
@@ -130,6 +133,7 @@ export const useStore = create<Store>()((set, get) => ({
   data: {},
   permissionReq: null,
   settingsOpen: false,
+  usageOpen: false,
   selectedModel: null,
   selectedAgent: detectAgent(),
   agents: [],
@@ -611,6 +615,8 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   openSettings: () => set({ settingsOpen: true }),
+  openUsage: () => set({ usageOpen: true }),
+  closeUsage: () => set({ usageOpen: false }),
   closeSettings: () => set({ settingsOpen: false }),
 }));
 
