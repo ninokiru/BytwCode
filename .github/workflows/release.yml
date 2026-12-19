@@ -1,9 +1,11 @@
 name: Release
 
-# Auto-release on version bump: every push to main is checked against the
-# version in src-tauri/tauri.conf.json — if no git tag AND no release
-# (draft included) exists for that version, the build runs and the tag is
-# pushed after success. Manual dispatch always builds.
+# Auto-release on version bump. Version format: semver from
+# src-tauri/tauri.conf.json (bumped only when the owner says so) + a date
+# build code computed at build time, e.g. v0.0.1-B191226-beta
+# (B = Bytw, 19/12/2026). Release notes are extracted from CHANGELOG.md
+# (section "## v<VERSION> ..."), falling back to recent commits.
+
 on:
   push:
     branches: [main]
@@ -11,6 +13,9 @@ on:
 
 permissions:
   contents: write
+
+env:
+  RELEASE_SUFFIX: beta # drop (or set to rc) when leaving beta
 
 jobs:
   check-version:
@@ -28,11 +33,14 @@ jobs:
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           RELEASE=yes
-          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
-            echo "tag v$VERSION already exists — skip"
-            RELEASE=no
-          elif gh release view "v$VERSION" >/dev/null 2>&1; then
-            echo "release v$VERSION already exists (draft included) — skip"
+          # Skip only when a PUBLISHED release for this version already exists
+          # (exact tag "v$VERSION" or date-coded "v$VERSION-B*"). Drafts and
+          # deleted tags never block a build.
+          PUBLISHED=$(gh api "repos/${{ github.repository }}/releases?per_page=100" \
+            -q '[.[] | select(.draft == false) | .tag_name]' \
+            | grep -cE "^v$VERSION( -|$)|^v$VERSION$" || true)
+          if [ "$PUBLISHED" != "0" ]; then
+            echo "a published release for v$VERSION already exists — skip"
             RELEASE=no
           fi
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
@@ -48,6 +56,30 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v5
+      - id: meta
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          DATE=$(date -u +%d%m%y)
+          echo "tag=v${VERSION}-B${DATE}-${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
+          echo "name=BytwCode v${VERSION} B${DATE} ${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
+      - id: notes
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          BODY=$(awk -v v="$VERSION" '
+            $0 ~ ("^## v" v "( |$|-)") { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md)
+          if [ -z "$BODY" ]; then
+            BODY=$(git log --format="- %s (%h)" -20)
+          fi
+          {
+            echo "body<<NOTES_EOF"
+            echo "$BODY"
+            echo "NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -65,11 +97,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         with:
           projectName: BytwCode
-          tagName: v__VERSION__
-          releaseName: 'BytwCode v__VERSION__'
-          releaseBody: 'Tải file cài đặt phù hợp ở mục Assets bên dưới.'
+          tagName: ${{ steps.meta.outputs.tag }}
+          releaseName: ${{ steps.meta.outputs.name }}
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
-          prerelease: false
+          prerelease: true
           # Writes latest.json (updater manifest) into the release assets;
           # NSIS setup.exe is preferred because updater installMode is "passive".
           uploadUpdaterJson: true
@@ -81,5 +113,5 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "v${{ needs.check-version.outputs.version }}"
-          git push origin "v${{ needs.check-version.outputs.version }}"
+          git tag "${{ steps.meta.outputs.tag }}"
+          git push origin "${{ steps.meta.outputs.tag }}"
