@@ -2,6 +2,12 @@ use crate::models::{Session, SessionMeta, Settings};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
+fn provider_account(name: &str) -> String {
+    format!("provider:{name}:api_key")
+}
+
+const SEARCH_ACCOUNT: &str = "search:brave_api_key";
+
 pub fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_data_dir()
@@ -12,19 +18,63 @@ pub fn sessions_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(data_dir(app)?.join("sessions"))
 }
 
+/// Loads settings and hydrates secrets from the OS keyring. Plaintext keys
+/// left over from older versions are migrated into the keyring and removed
+/// from the JSON file.
 pub fn load_settings(app: &AppHandle) -> Result<Settings, String> {
     let path = data_dir(app)?.join("settings.json");
     if !path.exists() {
         return Ok(Settings::default());
     }
     let raw = std::fs::read_to_string(&path).map_err(|e| format!("read settings: {e}"))?;
-    serde_json::from_str(&raw).map_err(|e| format!("parse settings: {e}"))
+    let mut settings: Settings =
+        serde_json::from_str(&raw).map_err(|e| format!("parse settings: {e}"))?;
+
+    let mut migrated = false;
+    for p in &mut settings.providers {
+        let account = provider_account(&p.name);
+        if p.api_key.is_empty() {
+            if let Some(key) = crate::secrets::get(&account) {
+                p.api_key = key;
+            }
+        } else if crate::secrets::set(&account, &p.api_key) {
+            p.api_key.clear();
+            migrated = true;
+        }
+    }
+    if settings.search_api_key.is_empty() {
+        if let Some(key) = crate::secrets::get(SEARCH_ACCOUNT) {
+            settings.search_api_key = key;
+        }
+    } else if crate::secrets::set(SEARCH_ACCOUNT, &settings.search_api_key) {
+        settings.search_api_key.clear();
+        migrated = true;
+    }
+    if migrated {
+        let _ = save_settings(app, &settings);
+    }
+    Ok(settings)
 }
 
+/// Persists settings with secrets stripped when the OS keyring accepts them
+/// (falls back to writing them in the JSON file so keys are never lost).
 pub fn save_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let dir = data_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("create data dir: {e}"))?;
-    let raw = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    let mut disk = settings.clone();
+    for p in &mut disk.providers {
+        if !p.api_key.is_empty() {
+            let account = provider_account(&p.name);
+            if crate::secrets::set(&account, &p.api_key) {
+                p.api_key.clear();
+            }
+        }
+    }
+    if !disk.search_api_key.is_empty() && crate::secrets::set(SEARCH_ACCOUNT, &disk.search_api_key)
+    {
+        disk.search_api_key.clear();
+    }
+    let raw = serde_json::to_string_pretty(&disk).map_err(|e| e.to_string())?;
     atomic_write(&dir.join("settings.json"), &raw)
 }
 

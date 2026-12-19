@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { useStore, useT } from "../store";
 import type { ProviderConfig, ProviderKind, Settings } from "../types";
 import { UpdatePanel } from "./UpdateUI";
@@ -19,6 +20,7 @@ interface McpDraft {
   command: string;
   args: string;
   env: string;
+  trusted: boolean;
 }
 
 function parseCsv(s: string): string[] {
@@ -62,6 +64,13 @@ export function SettingsModal() {
           mcp_servers: [],
           agent_models: {},
           search_api_key: "",
+          command_blocklist: [],
+          allow_outside_workspace: false,
+          trusted_projects: [],
+          fallback_models: [],
+          check_max_rounds: 3,
+          max_steps: 50,
+          max_tool_repeats: 3,
         },
   );
   const [mcp, setMcp] = useState<McpDraft[]>(() =>
@@ -72,11 +81,28 @@ export function SettingsModal() {
       env: Object.entries(m.env ?? {})
         .map(([k, v]) => `${k}=${v}`)
         .join(", "),
+      trusted: !!m.trusted,
     })),
   );
   const [error, setError] = useState<string | null>(null);
+  const [testState, setTestState] = useState<Record<string, string>>({});
+  const [testingName, setTestingName] = useState<string | null>(null);
+
+  const runTest = async (name: string) => {
+    setTestingName(name);
+    try {
+      const res = await invoke<string>("test_provider", { name });
+      setTestState((s) => ({ ...s, [name]: res }));
+    } catch (e) {
+      setTestState((s) => ({ ...s, [name]: String(e) }));
+    } finally {
+      setTestingName(null);
+    }
+  };
 
   if (!settings) return null;
+
+  const names = draft.providers.map((p) => p.name.trim());
 
   const updateProvider = (i: number, patch: Partial<ProviderConfig>) => {
     setDraft((d) => ({
@@ -116,6 +142,7 @@ export function SettingsModal() {
         command: m.command.trim(),
         args: m.args,
         env: m.env,
+        trusted: m.trusted,
       }))
       .filter((m) => m.name || m.command);
     if (mcpRows.some((m) => !m.name || !m.command)) {
@@ -141,7 +168,19 @@ export function SettingsModal() {
         command: m.command,
         args: parseCsv(m.args),
         env: parseEnv(m.env),
+        trusted: m.trusted,
       })),
+      command_blocklist: (draft.command_blocklist ?? [])
+        .map((x) => x.trim())
+        .filter(Boolean),
+      allow_outside_workspace: !!draft.allow_outside_workspace,
+      trusted_projects: draft.trusted_projects ?? [],
+      fallback_models: (draft.fallback_models ?? [])
+        .map((x) => x.trim())
+        .filter(Boolean),
+      check_max_rounds: Math.max(1, Math.floor(Number(draft.check_max_rounds) || 3)),
+      max_steps: Math.max(10, Math.floor(Number(draft.max_steps) || 50)),
+      max_tool_repeats: Math.max(1, Math.floor(Number(draft.max_tool_repeats) || 3)),
       agent_models: Object.fromEntries(
         Object.entries(draft.agent_models ?? {}).filter(([, v]) => !!v),
       ),
@@ -193,6 +232,14 @@ export function SettingsModal() {
                 >
                   ✕
                 </button>
+                <button
+                  className="ghost"
+                  disabled={testingName !== null}
+                  title={t.testEndpoint}
+                  onClick={() => void runTest(names[i])}
+                >
+                  {testingName === names[i] ? t.testing : t.testEndpoint}
+                </button>
               </div>
               <div className="provider-row">
                 <input
@@ -220,6 +267,59 @@ export function SettingsModal() {
                   }
                 />
               </div>
+              {p.kind === "openai" && (
+                <div className="provider-row">
+                  <label className="field grow">
+                    <span>{t.maxTokensFieldLabel}</span>
+                    <select
+                      value={p.max_tokens_field ?? ""}
+                      onChange={(e) => updateProvider(i, { max_tokens_field: e.target.value })}
+                    >
+                      <option value="">auto</option>
+                      <option value="max_tokens">max_tokens</option>
+                      <option value="max_completion_tokens">max_completion_tokens</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+              {p.kind === "openai" && (
+                <div className="provider-hint">{t.maxTokensFieldHint}</div>
+              )}
+              <div className="provider-row cap-row">
+                <span className="cap-label">{t.capabilitiesLabel}</span>
+                {(
+                  [
+                    ["tools", t.capToolsLabel],
+                    ["vision", t.capVisionLabel],
+                    ["reasoning", t.capReasoningLabel],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label className="check-row" key={key}>
+                    <input
+                      type="checkbox"
+                      checked={p.capabilities?.[key] ?? true}
+                      onChange={(e) =>
+                        updateProvider(i, {
+                          capabilities: {
+                            tools: p.capabilities?.tools ?? true,
+                            vision: p.capabilities?.vision ?? true,
+                            reasoning: p.capabilities?.reasoning ?? true,
+                            [key]: e.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="provider-hint">{t.capabilitiesHint}</div>
+              {testState[names[i]] && (
+                <div className="provider-hint">
+                  {testState[names[i]].startsWith("OK") ? "✓ " : "✗ "}
+                  {testState[names[i]]}
+                </div>
+              )}
               <div className="provider-hint">{PRESETS[p.kind].hint}</div>
             </div>
           ))}
@@ -236,6 +336,8 @@ export function SettingsModal() {
                     base_url: "",
                     api_key: "",
                     models: [],
+                    max_tokens_field: "",
+                    capabilities: { tools: true, vision: true, reasoning: true },
                   },
                 ],
               }))
@@ -375,11 +477,25 @@ export function SettingsModal() {
                   onChange={(e) => updateMcp(i, { env: e.target.value })}
                 />
               </div>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={m.trusted}
+                  onChange={(e) => updateMcp(i, { trusted: e.target.checked })}
+                />
+                <span>{t.mcpTrustLabel}</span>
+              </label>
+              <div className="provider-hint">{t.mcpTrustWarn}</div>
             </div>
           ))}
           <button
             className="ghost add-provider"
-            onClick={() => setMcp((prev) => [...prev, { name: "", command: "", args: "", env: "" }])}
+            onClick={() =>
+              setMcp((prev) => [
+                ...prev,
+                { name: "", command: "", args: "", env: "", trusted: false },
+              ])
+            }
           >
             {t.addMcp}
           </button>
@@ -406,6 +522,128 @@ export function SettingsModal() {
             </div>
           ))}
           <div className="provider-hint">{t.agentModelsHint}</div>
+
+          <div className="section-label">{t.securitySection}</div>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={!!draft.allow_outside_workspace}
+              onChange={(e) =>
+                setDraft((d) => ({ ...d, allow_outside_workspace: e.target.checked }))
+              }
+            />
+            <span>{t.allowOutsideLabel}</span>
+          </label>
+          <div className="provider-hint">{t.allowOutsideHint}</div>
+          <label className="field">
+            <span>{t.blocklistLabel}</span>
+            <input
+              className="full"
+              value={(draft.command_blocklist ?? []).join(", ")}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  command_blocklist: e.target.value
+                    .split(",")
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                }))
+              }
+            />
+          </label>
+          <div className="provider-hint">{t.blocklistHint}</div>
+          <label className="field">
+            <span>{t.trustedProjectsLabel}</span>
+          </label>
+          {(draft.trusted_projects ?? []).length === 0 && (
+            <div className="provider-hint">{t.trustedProjectsHint}</div>
+          )}
+          {(draft.trusted_projects ?? []).map((p) => (
+            <div className="grant-row" key={p}>
+              <span title={p}>{p}</span>
+              <button
+                className="icon-btn danger"
+                title={t.revokeAll}
+                onClick={() =>
+                  setDraft((d) => ({
+                    ...d,
+                    trusted_projects: (d.trusted_projects ?? []).filter((x) => x !== p),
+                  }))
+                }
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+          <label className="field">
+            <span>{t.fallbackLabel}</span>
+            <input
+              className="full"
+              placeholder="OpenRouter||claude-haiku-4-5, Groq||llama-3.3-70b"
+              value={(draft.fallback_models ?? []).join(", ")}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  fallback_models: e.target.value
+                    .split(",")
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                }))
+              }
+            />
+          </label>
+          <div className="provider-hint">{t.fallbackHint}</div>
+          <label className="field">
+            <span>{t.checkRoundsLabel}</span>
+            <input
+              className="full"
+              type="number"
+              min={1}
+              step={1}
+              value={draft.check_max_rounds ?? 3}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  check_max_rounds: Math.max(1, Math.floor(Number(e.target.value) || 3)),
+                }))
+              }
+            />
+          </label>
+          <div className="provider-hint">{t.checkRoundsHint}</div>
+          <div className="provider-row">
+            <label className="field">
+              <span>{t.maxStepsLabel}</span>
+              <input
+                type="number"
+                min={10}
+                step={5}
+                value={draft.max_steps ?? 50}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    max_steps: Math.max(10, Math.floor(Number(e.target.value) || 50)),
+                  }))
+                }
+              />
+            </label>
+            <label className="field">
+              <span>{t.maxRepeatsLabel}</span>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={draft.max_tool_repeats ?? 3}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    max_tool_repeats: Math.max(1, Math.floor(Number(e.target.value) || 3)),
+                  }))
+                }
+              />
+            </label>
+          </div>
+          <div className="provider-hint">{t.maxStepsHint}</div>
+          <div className="provider-hint">{t.maxRepeatsHint}</div>
 
           <div className="section-label">{t.updateTitle}</div>
           <UpdatePanel />

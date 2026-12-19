@@ -13,6 +13,7 @@ import type {
   ProviderConfig,
   Session,
   SessionMeta,
+  SessionUsage,
   Settings,
   SlashCommand,
   TodoItem,
@@ -31,7 +32,7 @@ function isTauri(): boolean {
 function detectAgent(): string {
   try {
     const saved = localStorage.getItem("bytw.agent");
-    if (saved === "build" || saved === "plan") return saved;
+    if (saved === "build" || saved === "plan" || saved === "review") return saved;
   } catch {
     /* ignore */
   }
@@ -103,10 +104,12 @@ interface Store {
   renameSession: (id: string, title: string) => Promise<void>;
   changeCwd: () => Promise<void>;
   send: (text: string, attachments?: ImageAttachment[]) => Promise<void>;
+  resumeTurn: () => Promise<void>;
   compact: () => Promise<void>;
   refreshCommands: (cwd: string) => Promise<void>;
   stop: () => Promise<void>;
-  respondPermission: (approve: boolean, always: boolean) => void;
+  respondPermission: (approve: boolean, always: boolean, scoped?: boolean) => void;
+  revokeGrant: (grant?: string) => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
   setSelectedModel: (sel: { provider: string; model: string } | null) => void;
   setSelectedAgent: (name: string) => void;
@@ -304,6 +307,19 @@ export const useStore = create<Store>()((set, get) => ({
     );
 
     unlisteners.push(
+      await listen<{
+        session: string;
+        usage: SessionUsage;
+        fallback?: string;
+      }>("agent://usage", (e) => {
+        upd(e.payload.session, (d) => ({
+          ...d,
+          session: { ...d.session, usage: e.payload.usage },
+        }));
+      }),
+    );
+
+    unlisteners.push(
       await listen<PermissionRequest>("agent://permission-request", (e) => {
         set({ permissionReq: e.payload });
       }),
@@ -420,6 +436,29 @@ export const useStore = create<Store>()((set, get) => ({
     }
   },
 
+  resumeTurn: async () => {
+    const id = get().activeId;
+    if (!id) return;
+    const sel = get().selectedModel;
+    try {
+      const session = await invoke<Session>("resume_turn", {
+        sessionId: id,
+        provider: sel?.provider ?? null,
+        model: sel?.model ?? null,
+        agent: get().selectedAgent,
+      });
+      set({
+        data: {
+          ...get().data,
+          [id]: { session, status: "running", stream: null },
+        },
+      });
+      get().refreshSessions().catch(() => {});
+    } catch (e) {
+      showError(String(e));
+    }
+  },
+
   compact: async () => {
     const id = get().activeId;
     if (!id || get().compacting) return;
@@ -453,11 +492,31 @@ export const useStore = create<Store>()((set, get) => ({
     }
   },
 
-  respondPermission: (approve, always) => {
+  respondPermission: (approve, always, scoped) => {
     const p = get().permissionReq;
     if (!p) return;
     set({ permissionReq: null });
-    invoke("respond_permission", { id: p.id, approve, always }).catch((e) => showError(String(e)));
+    invoke("respond_permission", {
+      id: p.id,
+      approve,
+      always,
+      scoped: scoped ?? false,
+    }).catch((e) => showError(String(e)));
+  },
+
+  revokeGrant: async (grant) => {
+    const id = get().activeId;
+    if (!id) return;
+    try {
+      const session = await invoke<Session>("revoke_grant", {
+        sessionId: id,
+        grant: grant ?? null,
+      });
+      const d = get().data[id];
+      if (d) set({ data: { ...get().data, [id]: { ...d, session } } });
+    } catch (e) {
+      showError(String(e));
+    }
   },
 
   saveSettings: async (s) => {
@@ -555,7 +614,7 @@ export const useStore = create<Store>()((set, get) => ({
   closeSettings: () => set({ settingsOpen: false }),
 }));
 
-function showError(message: string) {
+export function showError(message: string) {
   set2({ lastError: message });
   if (errorTimer) clearTimeout(errorTimer);
   errorTimer = setTimeout(() => set2({ lastError: null }), 8000);

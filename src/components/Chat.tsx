@@ -353,6 +353,7 @@ export function Chat() {
   const newSession = useStore((s) => s.newSession);
   const openSettings = useStore((s) => s.openSettings);
   const settings = useStore((s) => s.settings);
+  const resumeTurn = useStore((s) => s.resumeTurn);
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -402,6 +403,22 @@ export function Chat() {
   const busy =
     data.status === "running" || data.status === "waiting_permission" || compacting;
   const busyLabel = compacting ? t.compacting : t.thinking;
+  // Task resume: last assistant message has tool_use blocks that never got a
+  // tool_result (app closed / turn killed mid-flight).
+  const interrupted = useMemo(() => {
+    if (busy) return false;
+    const msgs = data.session.messages;
+    const last = msgs[msgs.length - 1];
+    if (!last || last.role !== "assistant") return false;
+    const pending = last.blocks.filter((b) => b.type === "tool_use");
+    if (pending.length === 0) return false;
+    const answered = new Set(
+      msgs.flatMap((m) =>
+        m.blocks.filter((b) => b.type === "tool_result").map((b) => b.tool_use_id),
+      ),
+    );
+    return pending.some((b) => !answered.has((b as { id: string }).id));
+  }, [data.session.messages, busy]);
   const visible = data.session.messages.filter(
     (m) => !(m.role === "user" && m.blocks.every((b) => b.type === "tool_result") && m.blocks.length > 0),
   );
@@ -422,6 +439,14 @@ export function Chat() {
 
   return (
     <div className="chat">
+      {interrupted && (
+        <div className="resume-bar">
+          <span>⚠ {t.resumeTitle}</span>
+          <button className="primary" onClick={() => void resumeTurn()}>
+            {t.resumeBtn}
+          </button>
+        </div>
+      )}
       {data.session.todos && data.session.todos.length > 0 && (
         <div className="todo-bar" aria-label={t.todoTitle}>
           {data.session.todos.map((td, i) => (

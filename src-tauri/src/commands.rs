@@ -2,6 +2,8 @@ use crate::models::{
     Block, ImageAttachment, Message, PermDecision, ProviderConfig, Role, Session, Settings,
 };
 use crate::{agent, store, AppState};
+use serde_json::json;
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
@@ -302,11 +304,36 @@ pub async fn respond_permission(
     id: String,
     approve: bool,
     always: bool,
+    scoped: Option<bool>,
 ) -> Result<(), String> {
     let pending = state.pending.lock().unwrap().remove(&id);
     if let Some(p) = pending {
-        if always {
-            if let Ok(Some(mut session)) = store::load_session(&app, &p.session_id) {
+        if approve && always {
+            if let Some(key) = p.scoped.as_ref().filter(|_| scoped.unwrap_or(false)) {
+                if let Some(cwd) = key.strip_prefix("project::") {
+                    // Project-level trust for `check_command` lives in Settings.
+                    if let Ok(mut settings) = store::load_settings(&app) {
+                        let canon = std::fs::canonicalize(cwd)
+                            .map(|c| c.to_string_lossy().to_string())
+                            .unwrap_or_else(|_| cwd.to_string());
+                        let known = settings.trusted_projects.iter().any(|t| {
+                            std::fs::canonicalize(t)
+                                .map(|c| c.to_string_lossy().to_string())
+                                .unwrap_or_else(|_| t.clone())
+                                == canon
+                        });
+                        if !known {
+                            settings.trusted_projects.push(canon);
+                            let _ = store::save_settings(&app, &settings);
+                        }
+                    }
+                } else if let Ok(Some(mut session)) = store::load_session(&app, &p.session_id) {
+                    if !session.grants.contains(key) {
+                        session.grants.push(key.clone());
+                        let _ = store::save_session(&app, &session);
+                    }
+                }
+            } else if let Ok(Some(mut session)) = store::load_session(&app, &p.session_id) {
                 if !session.grants.contains(&p.tool) {
                     session.grants.push(p.tool.clone());
                     let _ = store::save_session(&app, &session);
@@ -316,6 +343,24 @@ pub async fn respond_permission(
         let _ = p.tx.send(PermDecision { approve, always });
     }
     Ok(())
+}
+
+/// Removes one grant (by exact key) or all session grants when `grant` is None.
+#[tauri::command]
+pub async fn revoke_grant(
+    app: AppHandle,
+    session_id: String,
+    grant: Option<String>,
+) -> Result<Session, String> {
+    let mut session =
+        store::load_session(&app, &session_id)?.ok_or_else(|| "session not found".to_string())?;
+    match grant {
+        Some(g) => session.grants.retain(|x| x != &g),
+        None => session.grants.clear(),
+    }
+    session.updated_at = crate::models::now_rfc3339();
+    store::save_session(&app, &session)?;
+    Ok(session)
 }
 
 #[tauri::command]
@@ -333,4 +378,236 @@ pub async fn pick_folder() -> Result<Option<String>, String> {
     })
     .await
     .map_err(|e| format!("dialog failed: {e}"))
+}
+
+// ---- Checkpoints (undo / rollback) ----------------------------------------
+
+#[tauri::command]
+pub async fn list_checkpoints(
+    app: AppHandle,
+    session_id: String,
+) -> Result<Vec<crate::checkpoint::CheckpointMeta>, String> {
+    Ok(crate::checkpoint::list(&app, &session_id))
+}
+
+/// Restores files to their state before checkpoint `id`; returns the remaining
+/// checkpoint list (newest first).
+#[tauri::command]
+pub async fn restore_checkpoint(
+    app: AppHandle,
+    session_id: String,
+    id: String,
+) -> Result<Vec<crate::checkpoint::CheckpointMeta>, String> {
+    crate::checkpoint::restore(&app, &session_id, &id)?;
+    Ok(crate::checkpoint::list(&app, &session_id))
+}
+
+// ---- Git integration ------------------------------------------------------
+
+fn session_cwd(app: &AppHandle, session_id: &str) -> Result<String, String> {
+    store::load_session(app, session_id)?
+        .map(|s| s.cwd)
+        .ok_or_else(|| "session not found".to_string())
+}
+
+#[tauri::command]
+pub async fn git_status(app: AppHandle, session_id: String) -> Result<String, String> {
+    let cwd = session_cwd(&app, &session_id)?;
+    crate::git::status(&cwd)
+}
+
+#[tauri::command]
+pub async fn git_diff(
+    app: AppHandle,
+    session_id: String,
+    staged: Option<bool>,
+) -> Result<String, String> {
+    let cwd = session_cwd(&app, &session_id)?;
+    crate::git::diff(&cwd, staged.unwrap_or(false))
+}
+
+#[tauri::command]
+pub async fn git_log(app: AppHandle, session_id: String, limit: Option<u32>) -> Result<String, String> {
+    let cwd = session_cwd(&app, &session_id)?;
+    crate::git::log(&cwd, limit.unwrap_or(15))
+}
+
+#[tauri::command]
+pub async fn git_commit(
+    app: AppHandle,
+    session_id: String,
+    message: String,
+    stage_all: Option<bool>,
+) -> Result<String, String> {
+    let cwd = session_cwd(&app, &session_id)?;
+    crate::git::commit(&cwd, &message, stage_all.unwrap_or(true))
+}
+
+#[tauri::command]
+pub async fn git_branch(app: AppHandle, session_id: String) -> Result<String, String> {
+    let cwd = session_cwd(&app, &session_id)?;
+    crate::git::branch(&cwd)
+}
+
+#[tauri::command]
+pub async fn git_create_branch(
+    app: AppHandle,
+    session_id: String,
+    name: String,
+) -> Result<String, String> {
+    let cwd = session_cwd(&app, &session_id)?;
+    crate::git::create_branch(&cwd, &name)
+}
+
+#[tauri::command]
+pub async fn git_is_repo(app: AppHandle, session_id: String) -> Result<bool, String> {
+    let cwd = session_cwd(&app, &session_id)?;
+    Ok(crate::git::is_repo(&cwd))
+}
+
+// ---- Reliability: endpoint test + task resume ------------------------------
+
+/// Minimal one-token chat request against a provider to verify endpoint,
+/// model id, auth and streaming-adjacent wiring. Returns latency on success.
+#[tauri::command]
+pub async fn test_provider(app: AppHandle, name: String) -> Result<String, String> {
+    let settings = store::load_settings(&app)?;
+    let cfg = settings
+        .providers
+        .iter()
+        .find(|p| p.name == name)
+        .cloned()
+        .ok_or_else(|| format!("provider '{name}' not found"))?;
+    let model = cfg
+        .models
+        .first()
+        .cloned()
+        .filter(|m| !m.trim().is_empty())
+        .ok_or_else(|| "add at least one model to this provider first".to_string())?;
+    let base = if cfg.base_url.trim().is_empty() {
+        match cfg.kind {
+            crate::models::ProviderKind::Anthropic => "https://api.anthropic.com".to_string(),
+            crate::models::ProviderKind::Openai => "https://api.openai.com/v1".to_string(),
+        }
+    } else {
+        cfg.base_url.trim().trim_end_matches('/').to_string()
+    };
+    let url = match cfg.kind {
+        crate::models::ProviderKind::Anthropic => format!("{base}/v1/messages"),
+        crate::models::ProviderKind::Openai => {
+            if base.ends_with("/chat/completions") {
+                base
+            } else {
+                format!("{base}/chat/completions")
+            }
+        }
+    };
+    let body = json!({
+        "model": model,
+        "max_tokens": 1,
+        "messages": [{ "role": "user", "content": "ping" }],
+    });
+
+    let client = crate::providers::http_client()?;
+    let start = std::time::Instant::now();
+    let mut req = client
+        .post(&url)
+        .header("content-type", "application/json")
+        .json(&body);
+    match cfg.kind {
+        crate::models::ProviderKind::Anthropic => {
+            req = req
+                .header("x-api-key", &cfg.api_key)
+                .header("anthropic-version", "2023-06-01");
+        }
+        crate::models::ProviderKind::Openai => {
+            if !cfg.api_key.is_empty() {
+                req = req.header("Authorization", format!("Bearer {}", cfg.api_key));
+            }
+        }
+    }
+    let resp = req.send().await.map_err(|e| format!("request failed: {e}"))?;
+    let ms = start.elapsed().as_millis();
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!(
+            "HTTP {status} in {ms}ms: {}",
+            crate::tools::truncate_chars(text.trim(), 300)
+        ));
+    }
+    Ok(format!("OK · {ms}ms · {model}"))
+}
+
+/// Tool_use ids from the last assistant message that never received a
+/// tool_result (i.e. the app closed / the turn was killed mid-flight).
+fn pending_tool_ids(session: &Session) -> Vec<String> {
+    let mut answered: HashSet<&str> = HashSet::new();
+    for m in &session.messages {
+        for b in &m.blocks {
+            if let Block::ToolResult { tool_use_id, .. } = b {
+                answered.insert(tool_use_id.as_str());
+            }
+        }
+    }
+    let mut pending: Vec<String> = Vec::new();
+    if let Some(last) = session.messages.last() {
+        if last.role == Role::Assistant {
+            for b in &last.blocks {
+                if let Block::ToolUse { id, .. } = b {
+                    if !answered.contains(id.as_str()) {
+                        pending.push(id.clone());
+                    }
+                }
+            }
+        }
+    }
+    pending
+}
+
+/// Resumes a session whose last assistant turn died mid-tool-call: closes the
+/// dangling tool_use blocks with an interruption note and continues the turn.
+#[tauri::command]
+pub async fn resume_turn(
+    app: AppHandle,
+    state: S<'_>,
+    session_id: String,
+    provider: Option<String>,
+    model: Option<String>,
+    agent: Option<String>,
+) -> Result<Session, String> {
+    let mut session =
+        store::load_session(&app, &session_id)?.ok_or_else(|| "session not found".to_string())?;
+    let pending = pending_tool_ids(&session);
+    if pending.is_empty() {
+        return Err("Nothing to resume — the last turn finished cleanly.".to_string());
+    }
+    let blocks = pending
+        .into_iter()
+        .map(|tool_use_id| Block::ToolResult {
+            tool_use_id,
+            content: "[turn was interrupted before this tool ran]. If it is still needed, re-run it; otherwise continue.".to_string(),
+            is_error: true,
+        })
+        .collect();
+    session.messages.push(Message::new(Role::User, blocks));
+    session.updated_at = crate::models::now_rfc3339();
+    store::save_session(&app, &session)?;
+
+    let settings = store::load_settings(&app)?;
+    let (cfg, model_name) = resolve_provider_model(&settings, provider, model)?;
+    let cancel = Arc::new(AtomicBool::new(false));
+    state
+        .cancels
+        .lock()
+        .unwrap()
+        .insert(session_id.clone(), cancel.clone());
+    let agent_name = crate::agents::primary(&agent.unwrap_or_default()).name.to_string();
+    let app2 = app.clone();
+    let sid = session_id.clone();
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel).await;
+    });
+    Ok(session)
 }

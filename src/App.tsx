@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useStore } from "./store";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
@@ -6,6 +6,7 @@ import { Chat } from "./components/Chat";
 import { PermissionModal } from "./components/PermissionModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { UpdateBanner } from "./components/UpdateUI";
+import { Palette } from "./components/Palette";
 
 export default function App() {
   const init = useStore((s) => s.init);
@@ -13,6 +14,7 @@ export default function App() {
   const settingsOpen = useStore((s) => s.settingsOpen);
   const lastError = useStore((s) => s.lastError);
   const theme = useStore((s) => s.theme);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
     void init();
@@ -21,6 +23,18 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
+
+  // Ctrl+K command palette.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div className="app">
@@ -32,6 +46,7 @@ export default function App() {
       </div>
       {permissionReq && <PermissionModal />}
       {settingsOpen && <SettingsModal />}
+      {paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
       {lastError && <div className="toast error">⚠ {lastError}</div>}
     </div>
   );

@@ -3,6 +3,7 @@ use crate::models::{Block, Message, ProviderConfig};
 use crate::tools::{truncate_chars, ToolDef};
 use futures_util::StreamExt;
 use serde_json::{json, Map, Value};
+use std::time::Duration;
 use tokio::sync::mpsc::Sender;
 
 fn message_to_json(m: &Message) -> Vec<Value> {
@@ -89,6 +90,27 @@ fn message_to_json(m: &Message) -> Vec<Value> {
     out
 }
 
+/// Picks the output-limit field for an OpenAI-compatible request.
+/// Explicit `max_tokens_field` wins; otherwise a name heuristic for known
+/// OpenAI reasoning families (proxies can override via Settings).
+fn max_tokens_field(cfg: &ProviderConfig, model: &str) -> &'static str {
+    match cfg.max_tokens_field.trim() {
+        "max_tokens" => return "max_tokens",
+        "max_completion_tokens" => return "max_completion_tokens",
+        _ => {}
+    }
+    let lower = model.to_ascii_lowercase();
+    if lower.starts_with("o1")
+        || lower.starts_with("o3")
+        || lower.starts_with("o4")
+        || lower.starts_with("gpt-5")
+    {
+        "max_completion_tokens"
+    } else {
+        "max_tokens"
+    }
+}
+
 pub async fn stream(
     cfg: &ProviderConfig,
     model: &str,
@@ -131,36 +153,52 @@ pub async fn stream(
     }
     if max_tokens > 0 {
         // OpenAI's reasoning families (o1/o3/o4/gpt-5…) reject `max_tokens`
-        // and expect `max_completion_tokens`; every other compatible server
-        // (OpenRouter, Groq, DeepSeek, Ollama, your own API…) takes
-        // `max_tokens`. Left unset when max_tokens = 0 so servers pick their
-        // own default.
-        let lower = model.to_ascii_lowercase();
-        let reasoning_family = lower.starts_with("o1")
-            || lower.starts_with("o3")
-            || lower.starts_with("o4")
-            || lower.starts_with("gpt-5");
-        let key = if reasoning_family { "max_completion_tokens" } else { "max_tokens" };
+        // and expect `max_completion_tokens`; most compatible servers
+        // (OpenRouter, Groq, DeepSeek, Ollama, custom proxies) take
+        // `max_tokens`. `ProviderConfig.max_tokens_field` overrides the
+        // name-based heuristic for proxies/new model families.
+        let key = max_tokens_field(cfg, model);
         if let Some(obj) = body.as_object_mut() {
             obj.insert(key.to_string(), json!(max_tokens));
         }
     }
 
     let client = http_client()?;
-    let mut req = client
-        .post(&url)
-        .header("content-type", "application/json")
-        .json(&body);
-    if !cfg.api_key.is_empty() {
-        req = req.header("Authorization", format!("Bearer {}", cfg.api_key));
-    }
-    let resp = req.send().await.map_err(|e| format!("request failed: {e}"))?;
-
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        return Err(format!("API error {status}: {}", truncate_chars(&text, 500)));
-    }
+    let mut attempt = 0u32;
+    let resp = loop {
+        let mut req = client
+            .post(&url)
+            .header("content-type", "application/json")
+            .json(&body);
+        if !cfg.api_key.is_empty() {
+            req = req.header("Authorization", format!("Bearer {}", cfg.api_key));
+        }
+        match req.send().await {
+            Ok(r) if r.status().is_success() => break r,
+            Ok(r) => {
+                let status = r.status();
+                let text = r.text().await.unwrap_or_default();
+                // Transient rate-limit / server errors: retry twice with backoff.
+                if (status.as_u16() == 429 || status.is_server_error()) && attempt < 2 {
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_millis(400 * 2u64.pow(attempt - 1))).await;
+                    continue;
+                }
+                return Err(format!(
+                    "API error {status}: {}",
+                    truncate_chars(&text, 500)
+                ));
+            }
+            Err(e) => {
+                if attempt < 2 {
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_millis(400 * 2u64.pow(attempt - 1))).await;
+                    continue;
+                }
+                return Err(format!("request failed: {e}"));
+            }
+        }
+    };
 
     let mut stream = resp.bytes_stream();
     let mut sse = SseBuffer::new();

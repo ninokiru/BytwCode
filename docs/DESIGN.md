@@ -171,28 +171,48 @@ profile chỉ thấy các tool trong allowlist của nó (`tools::definitions_fo
 
 ### 4.5 Permissions
 
-- UI nhận `permission-request {id, tool, input}` → modal 3 nút:
-  **Approve once · Always (session này) · Deny**
-- `respond_permission(id, decision)` → resolve channel mà agent đang chờ.
-- Ghi nhớ "Always" theo `(session, tool_name)`.
+- UI nhận `permission-request {id, tool, input, scoped}` → modal: **Approve once ·
+  Always allow this command/path (scoped) · Always allow tool (wide) · Deny**; với
+  `auto-check` nút scoped là "Trust this project's check command".
+- `respond_permission(id, approve, always, scoped?)` → resolve channel agent đang chờ.
+- Grant lưu trong `Session.grants: Vec<String>`: tên tool (`bash` = cả tool) hoặc key
+  theo phạm vi `bash::<cmd đã chuẩn hoá>`, `write::<abs path>`, `edit::<abs path>`,
+  `multi_edit::<paths>`, `auto-check` → `Settings.trusted_projects`.
+- Lệnh `bash` phá hoại (`is_destructive`: `rm -rf`, `del /f /s`, `format`, `shutdown`,
+  `bcdedit`, `Remove-Item -Recurse`, `git push --force`…) **luôn hỏi lại** dù đã có
+  wide grant `bash`; subagent không được chạy lệnh phá hoại.
+- `Settings.command_blocklist`: chuỗi con (không phân biệt hoa thường) — lệnh khớp bị
+  từ chối trước khi hỏi quyền và trước auto-check.
+- Grant kiểm tra lại từ disk (`fresh_grants`) nên revoke có hiệu lực giữa các bước;
+  `revoke_grant(session_id, grant?)` xoá 1 key hoặc toàn bộ grant của session.
+- Workspace: `read/write/edit/multi_edit/glob/grep/list` bị giới hạn trong cwd session
+  (canonicalize + chặn `..`/symlink escape) trừ khi bật `allow_outside_workspace`.
+- MCP server có `trusted: bool` (mặc định false): tool không được expose/khi chưa tick
+  Trust trong Settings; `call_tool` cũng từ chối server untrusted.
 
 ### 4.6 Lưu trữ
 
 ```
 appData/bytwcode/
-├── settings.json      providers (api_key), default model, max_tokens, context_limit
+├── settings.json      providers (không chứa api_key nếu keyring nhận được), default model,
+│                      max_tokens, context_limit, mcp_servers, command_blocklist,
+│                      allow_outside_workspace, trusted_projects
 └── sessions/
     └── <id>.json      { id, title, cwd, created_at, messages[], grants[], todos[] }
 ```
 
-Ghi atomic (tmp + rename). v2 migrate sang SQLite khi cần tìm kiếm/đa device.
+Ghi atomic (tmp + rename). API key (`ProviderConfig.api_key`, `search_api_key`) lưu
+trong OS credential store qua `keyring` crate (`src-tauri/src/secrets.rs`, Windows
+Credential Manager, service `BytwCode`) — JSON chỉ giữ key khi keyring không khả dụng;
+`load_settings` tự migrate key plaintext cũ vào keyring rồi ghi lại file. v2 migrate
+sang SQLite khi cần tìm kiếm/đa device.
 
 ## 5. Bridge — IPC contract
 
 **Commands (UI → Core):** `create_session(cwd)` · `list_sessions` · `get_session(id)`
 · `send_message(session_id, text, provider?, model?, agent?)` · `cancel_turn(session_id)`
-· `respond_permission(id, decision)` · `get_settings` · `save_settings(s)`
-· `list_agents` · `pick_folder` (dialog plugin)
+· `respond_permission(id, approve, always, scoped?)` · `revoke_grant(session_id, grant?)`
+· `get_settings` · `save_settings(s)` · `list_agents` · `pick_folder` (dialog plugin)
 
 **Events (Core → UI), prefix `agent://`:**
 `token {session, delta}` · `tool-start/{tool-end} {session, …}`
@@ -229,9 +249,18 @@ Máy dev không cần Rust. CI làm hết:
 
 ## 8. Bảo mật & giới hạn
 
-- API key lưu `settings.json` trong appData (v1). v2: `keyring` crate → OS keychain.
-- `bash` chạy trong cwd của session, không sandbox ở v1 (desktop app local, user là owner máy).
-  v2 cân nhắc: chặn danh sách lệnh phá hoại, xác nhận thêm cho `rm -rf`/format…
+- API key lưu OS keyring (`keyring` crate, Windows Credential Manager) qua `secrets.rs`;
+  `settings.json` chỉ còn key khi keyring không ghi được (fallback, không mất key).
+- `bash` chạy trong cwd của session, không sandbox (desktop app local, user là owner máy);
+  giảm thiểu: `command_blocklist` trong Settings, heuristic `is_destructive` buộc hỏi lại
+  dù đã grant `bash`, subagent không chạy được lệnh phá hoại, timeout clamp 1–600s.
+- Công cụ file bị giới hạn trong workspace (canonicalize, chặn `..`/absolute trong glob);
+  muốn đọc/ghi ngoài phải bật `allow_outside_workspace`.
+- Quyền theo phạm vi (scoped grant) + revoke; grant "wide" cả tool được cảnh báo trong modal.
+- MCP stdio server phải được tick `trusted` mới expose tool; cảnh báo server chạy lệnh local.
+- `check_command` của dự án chỉ tự chạy khi project nằm trong `trusted_projects`.
+- CSP đặt trong `tauri.conf.json` (`default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`;
+  devCsp mở thêm `localhost:1420` cho Vite HMR).
 - Cap mọi output của tool (tránh nuốt context), cap tokens lịch sử (cắt tool result cũ nhất trước).
 
 ## 9. Sau MVP (backlog có chủ đích)
@@ -365,7 +394,8 @@ Thêm sau §10.1–10.3 (chi tiết tool ở §4.4, stream ở §4.3):
   render `content` text/resource/image placeholder + `structuredContent`; kill child sau mỗi lần.
   Server lỗi khởi động bị bỏ qua khi lấy defs (không làm chết agent), chỉ lỗi khi gọi trực tiếp.
   Windows: lệnh không phải `.exe` chạy qua `cmd /C`; `creation_flags(CREATE_NO_WINDOW)`;
-  `kill_on_drop(true)`. Settings: `mcp_servers: Vec<McpServerConfig { name, command, args, env }>`.
+  `kill_on_drop(true)`. Settings: `mcp_servers: Vec<McpServerConfig { name, command, args, env, trusted }>`;
+  `trusted=false` (mặc định) → bỏ qua khi lấy defs và từ chối trong `call_tool`.
 - **Compaction bằng LLM (`src-tauri/src/compact.rs` + lệnh `compact_session`):**
   `/compact` (UI chặn và gọi command; `project::expand` trả `None`) → `pick_cut()` giữ ≥4 message
   cuối, lùi về đầu một user turn thuần (không phải tool_result) để cặp tool hợp lệ;
@@ -382,10 +412,71 @@ Thêm sau §10.1–10.3 (chi tiết tool ở §4.4, stream ở §4.3):
     hình); `/tên args` → template đã thay `$ARGUMENTS`; không khớp → gửi nguyên văn.
   - **Auto-check:** `check_command` trong config; sau khi có `write`/`edit`/`multi_edit` thành công,
     `run_turn` chạy `bash` với lệnh đó (timeout 180s) và append `[auto-check] …` vào tool result
-    cuối để model thấy lỗi ngay trong cùng turn.
+    cuối để model thấy lỗi ngay trong cùng turn. Lệnh bị blocklist chặn → bỏ qua kèm ghi chú;
+    project chưa có trong `trusted_projects` → hỏi quyền một lần (`scoped: project::<path>`,
+    nút "Trust this project's check command" lưu vào Settings).
 - **Per-agent model:** `Settings.agent_models: HashMap<String, String>` dạng `"provider||model"`;
   `run_task()` tra theo `sub.name`, tìm provider cfg theo tên (rỗng = giữ provider parent), fallback
   model parent. UI: Settings → "Model cho subagent" cho từng subagent.
+
+### 10.6 Đợt 4 — Diff preview, checkpoint, git, auto-debug, fallback, usage
+
+- **Diff preview (`tools/fs.rs::preview_diff`):** trước khi hỏi quyền cho `write/edit/multi_edit`,
+  `request_permission` tính diff trước/sau theo dòng (trim prefix/suffix chung, 2 dòng context,
+  cap 400 dòng/12k ký tự) và gửi trong `permission-request {diff}`; modal hiển thị khối
+  `.perm-diff` trước khi duyệt. `edit` mô phỏng thay đổi thật (old_string → new) nên diff đúng;
+  old_string không tìm thấy → hiện cảnh báo trong diff.
+- **Checkpoint (`src-tauri/src/checkpoint.rs`):** trước khi chạy tool biến đổi file đã được duyệt,
+  snapshot bytes cũ của mọi path (`tools::fs::touched_paths`) vào
+  `appData/checkpoints/<session>/files/<id>__<i>.bin` + `index.json` (giữ tối đa 50, xoá blob cũ
+  theo FIFO). Commands: `list_checkpoints(session_id)` (mới nhất trước) và
+  `restore_checkpoint(session_id, id)` — ghi lại bytes cũ (hoặc xoá file chưa tồn tại trước đó),
+  truncate index về trước checkpoint đã chọn. UI: nút ⏪ trên top bar + nút ⟲ từng dòng.
+- **Git (`src-tauri/src/git.rs` + commands `git_*`):** bọc `git` cục bộ (CREATE_NO_WINDOW trên
+  Windows): `status --short --branch`, `diff [--cached]` (cap 40k), `log --oneline -n`, `commit -m`
+  (tuỳ chọn `add -A`), `branch --show-current`, `switch -c <name>`, `rev-parse` cho `is_repo`.
+  Panel ⑂ trên top bar: tab status/diff, ô commit + stage-all, tạo nhánh.
+- **Auto-debug loop:** sau khi sửa file, `run_turn` chạy `check_command` (nếu trusted & không
+  blocklist) → gắn kết quả + `round N/max` vào tool result; check lỗi (`[exit code:]`) tăng
+  `check_rounds`, đạt `Settings.check_max_rounds` (mặc định 3) thì dừng auto-check trong turn và
+  báo model tóm tắt lỗi; check pass reset bộ đếm.
+- **Model fallback:** `Settings.fallback_models: Vec<String>` (`"provider||model"`). Khi
+  `stream_step` lỗi trước khi có text/thinking/tool_call (không phải cancel), thử lần lượt; thành
+  công thì đổi `cfg/model` cho phần còn lại của turn và emit `agent://status {fallback}`.
+- **Token/cost (`SessionUsage` + event `agent://usage`):** mỗi bước cộng
+  `estimate_tokens(system + messages)` vào `prompt_tokens`, text/thinking/tool-call JSON vào
+  `completion_tokens`; `models::estimate_cost_usd` tra bảng giá xấp xỉ theo prefix model
+  (USD/1M in-out). Lưu vào `Session.usage` (serde default nên session cũ vẫn load) + emit cho
+  chip trên top bar.
+- **Review mode (`agents.rs`):** primary agent thứ ba — chỉ read/glob/grep/list/fetch/web_search/
+  todo_write/task; role prompt yêu cầu báo cáo theo severity + đề xuất unified diff, không sửa file.
+- **Skills (`project.rs::skills_summary`):** `.bytwcode/skills/<tên>/SKILL.md` hoặc `<tên>.md` —
+  tên + dòng mô tả đầu + path tương đối được append vào project rules trong system prompt để agent
+  biết và `read` nguyên SKILL.md khi task khớp.
+
+### 10.7 Đợt 5 — Reliability layer, capability registry, resume, palette
+
+- **Loop protection:** `run_turn` đếm số model step mỗi turn (`Settings.max_steps`, mặc định 50) —
+  vượt cap thì emit error + dừng sạch. Loop guard: key `tool_name + JSON input` — gọi y hệt quá
+  `Settings.max_tool_repeats` (mặc định 3) lần trong một turn bị từ chối với tool result
+  `[loop guard]`, áp cho cả tool gated lẫn batch chạy song song.
+- **Provider capability registry:** `ProviderCapabilities { tools, vision, reasoning }` trên từng
+  provider (checkbox trong Settings). `stream_chat` gate theo capability: không vision → strip
+  `Block::Image`; không tools → gửi request không tool defs; Anthropic thinking chỉ bật khi
+  `reasoning` — thay vì đoán theo tên model.
+- **Endpoint compatibility test:** command `test_provider(name)` — request chat 1 token tới
+  `{base}/chat/completions` hoặc `/v1/messages` (model đầu tiên trong danh sách), trả
+  `OK · {ms}ms · {model}` hoặc lỗi HTTP + body. Nút "Test" trên từng provider card.
+- **Task Resume:** session kết thúc giữa chừng (tool_use không có tool_result) → banner
+  "Resume turn" trong Chat → command `resume_turn`: đóng các tool_use lơ lửng bằng tool_result
+  `[turn was interrupted]` rồi spawn `run_turn` tiếp tục từ lịch sử đã lưu.
+- **Project memory:** `.bytwcode/memory.md` được load như project rules; system prompt hướng dẫn
+  agent append kiến thức bền vững (build command, convention, pitfall) vào file này thay vì nói lại
+  trong chat — kiến thức sống qua nhiều session.
+- **Command Palette (Ctrl+K):** overlay tìm session, slash command và action (new chat, settings,
+  theme, ngôn ngữ, /compact) với điều hướng bàn phím — `Palette.tsx` mount trong `App.tsx`.
+- **File Change Panel:** panel ⏪ liệt kê thêm tổng hợp file agent đã sửa trong session (union các
+  checkpoint path).
 - **Vision (`Block::Image { media_type, data }`, `ImageAttachment`):** composer kéo-thả / paste /
   nút 📎 (tối đa 8 ảnh, 8 MB/ảnh, preview + xoá); `send_message(..., attachments?)` chuẩn hoá base64
   (bỏ prefix `data:`), lưu cùng message user; Anthropic `block_to_json` → `type:image` source base64;

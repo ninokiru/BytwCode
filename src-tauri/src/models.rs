@@ -65,6 +65,50 @@ impl Message {
     }
 }
 
+/// Cumulative token + rough cost accounting for a session (estimated from
+/// message text, not provider billing data).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SessionUsage {
+    #[serde(default)]
+    pub prompt_tokens: u64,
+    #[serde(default)]
+    pub completion_tokens: u64,
+    #[serde(default)]
+    pub cost_usd: f64,
+}
+
+/// Rough USD per 1M tokens (input, output) by model-name prefix. Displayed as
+/// an estimate in the UI; pricing changes and custom endpoints vary.
+pub fn estimate_cost_usd(model: &str, prompt_tokens: u64, completion_tokens: u64) -> f64 {
+    let lower = model.to_ascii_lowercase();
+    let (in_rate, out_rate) = if lower.starts_with("claude-opus") || lower.starts_with("claude-3-opus") {
+        (15.0, 75.0)
+    } else if lower.starts_with("claude-sonnet") || lower.starts_with("claude-3-5-sonnet") || lower.starts_with("claude-3-7-sonnet") {
+        (3.0, 15.0)
+    } else if lower.starts_with("claude-haiku") || lower.starts_with("claude-3-haiku") || lower.starts_with("claude-3-5-haiku") {
+        (0.8, 4.0)
+    } else if lower.starts_with("gpt-5") || lower.starts_with("gpt-4.1") {
+        (1.25, 10.0)
+    } else if lower.starts_with("gpt-4o") || lower.starts_with("gpt-4-turbo") {
+        (2.5, 10.0)
+    } else if lower.starts_with("gpt-4") {
+        (10.0, 30.0)
+    } else if lower.starts_with("o1") || lower.starts_with("o3") || lower.starts_with("o4") {
+        (15.0, 60.0)
+    } else if lower.starts_with("deepseek") {
+        (0.27, 1.1)
+    } else if lower.starts_with("gemini") {
+        (1.25, 10.0)
+    } else if lower.starts_with("grok") {
+        (3.0, 15.0)
+    } else if lower.starts_with("qwen") || lower.starts_with("glm") || lower.starts_with("kimi") || lower.starts_with("minimax") {
+        (0.5, 2.0)
+    } else {
+        (1.0, 3.0)
+    };
+    (prompt_tokens as f64 * in_rate + completion_tokens as f64 * out_rate) / 1_000_000.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
     pub id: String,
@@ -78,6 +122,9 @@ pub struct Session {
     /// Task list maintained by the `todo_write` tool (persisted with the session).
     #[serde(default)]
     pub todos: Vec<TodoItem>,
+    /// Token/cost totals for this session (estimated).
+    #[serde(default)]
+    pub usage: SessionUsage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +159,7 @@ fn default_media_type() -> String {
 }
 
 /// External MCP server launched over stdio (JSON-RPC, newline-delimited).
+/// `trusted` must be true before its tools are exposed or executed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct McpServerConfig {
     pub name: String,
@@ -120,6 +168,8 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     #[serde(default)]
     pub env: HashMap<String, String>,
+    #[serde(default)]
+    pub trusted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -152,15 +202,48 @@ pub enum ProviderKind {
     Openai,
 }
 
+/// Declared model capabilities instead of guessing from the model name.
+/// Used to gate tool definitions, image blocks and extended thinking.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct ProviderCapabilities {
+    /// Send tool definitions to this endpoint.
+    #[serde(default = "default_true")]
+    pub tools: bool,
+    /// Send image blocks / attachments to this endpoint.
+    #[serde(default = "default_true")]
+    pub vision: bool,
+    /// Allow Anthropic extended thinking for this endpoint.
+    #[serde(default = "default_true")]
+    pub reasoning: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for ProviderCapabilities {
+    fn default() -> Self {
+        ProviderCapabilities { tools: true, vision: true, reasoning: true }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderConfig {
     pub name: String,
     pub kind: ProviderKind,
     pub base_url: String,
-    #[serde(default)]
+    /// Never persisted in plaintext by `store` when the OS keyring is available.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub api_key: String,
     #[serde(default)]
     pub models: Vec<String>,
+    /// OpenAI-compatible only: "auto" (default heuristic by model name),
+    /// "max_tokens" or "max_completion_tokens" to override the request field.
+    #[serde(default)]
+    pub max_tokens_field: String,
+    /// Capability switches for custom/local endpoints (default: all on).
+    #[serde(default)]
+    pub capabilities: ProviderCapabilities,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -187,8 +270,45 @@ pub struct Settings {
     #[serde(default)]
     pub agent_models: HashMap<String, String>,
     /// Brave Search API key for the `web_search` tool (empty = tool unavailable).
-    #[serde(default)]
+    /// Stored in the OS keyring rather than plaintext JSON when available.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub search_api_key: String,
+    /// Substrings (case-insensitive) that block a `bash` command outright.
+    #[serde(default)]
+    pub command_blocklist: Vec<String>,
+    /// Allow file tools to read/write outside the session working directory.
+    /// Default false: paths are confined to the workspace.
+    #[serde(default)]
+    pub allow_outside_workspace: bool,
+    /// Canonical project paths whose `check_command` may run without asking.
+    #[serde(default)]
+    pub trusted_projects: Vec<String>,
+    /// Model router fallback list: "provider||model" entries tried in order
+    /// when the primary model call fails before producing any output.
+    #[serde(default)]
+    pub fallback_models: Vec<String>,
+    /// Max auto-check (build/test) rounds per turn after edits (default 3).
+    #[serde(default = "default_check_max_rounds")]
+    pub check_max_rounds: u32,
+    /// Max model steps (loop iterations) per turn before the agent must stop.
+    #[serde(default = "default_max_steps")]
+    pub max_steps: u32,
+    /// How many times the exact same tool call may repeat in one turn before
+    /// the loop guard refuses it (default 3).
+    #[serde(default = "default_max_tool_repeats")]
+    pub max_tool_repeats: u32,
+}
+
+fn default_check_max_rounds() -> u32 {
+    3
+}
+
+fn default_max_steps() -> u32 {
+    50
+}
+
+fn default_max_tool_repeats() -> u32 {
+    3
 }
 
 fn default_context_limit() -> u32 {
@@ -207,6 +327,13 @@ impl Default for Settings {
             mcp_servers: Vec::new(),
             agent_models: HashMap::new(),
             search_api_key: String::new(),
+            command_blocklist: Vec::new(),
+            allow_outside_workspace: false,
+            trusted_projects: Vec::new(),
+            fallback_models: Vec::new(),
+            check_max_rounds: default_check_max_rounds(),
+            max_steps: default_max_steps(),
+            max_tool_repeats: default_max_tool_repeats(),
         }
     }
 }
@@ -223,6 +350,9 @@ pub struct PendingPermission {
     pub tx: tokio::sync::oneshot::Sender<PermDecision>,
     pub session_id: String,
     pub tool: String,
+    /// Scoped grant key (e.g. `bash::npm test`, `edit::src/app.ts`) the user
+    /// may persist instead of granting the whole tool for the session.
+    pub scoped: Option<String>,
 }
 
 pub fn now_rfc3339() -> String {

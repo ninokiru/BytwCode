@@ -35,6 +35,13 @@ static AGENTS: &[AgentDef] = &[
         role_prompt: "You are in plan mode: investigate the codebase and produce a concrete implementation plan (files to touch, exact changes, risks, verification steps). Do not modify files or run shell commands — you have no write/edit/multi_edit/bash tools. Use subagents for broad searches if useful, then answer with the plan.",
     },
     AgentDef {
+        name: "review",
+        description: "Review mode — audits the codebase and proposes concrete patches as diffs without modifying files or running commands.",
+        mode: "primary",
+        tools: &["read", "glob", "grep", "list", "fetch", "web_search", "todo_write", "task"],
+        role_prompt: "You are in review mode: audit the code for bugs, security issues, performance problems and maintainability risks. You cannot modify files or run shell commands. Report findings ordered by severity with path:line evidence, and for each proposed fix include a concrete unified diff (or exact before/after snippet) the user can apply manually or by switching to build mode. Do not claim changes were made.",
+    },
+    AgentDef {
         name: "general",
         description: "General-purpose subagent for multi-step work (search, read, and — if the user already granted it — edit or run commands).",
         mode: "subagent",

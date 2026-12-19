@@ -125,7 +125,56 @@ Trong ⚙ Settings → **Sinh output & ngữ cảnh**:
 (`KEY=VALUE`, phân tách bằng dấu phẩy). Client là stdio JSON-RPC tối giản (`src-tauri/src/mcp.rs`,
 protocol `2024-11-05`), khởi chạy server theo từng lần gọi rồi tắt — không để process mồ côi.
 Tool hiện với model dưới tên `mcp__<server>__<tool>`. Trên Windows, lệnh không kết thúc bằng `.exe`
-(như `npx`, `uvx`) được chạy qua `cmd /C`.
+(như `npx`, `uvx`) được chạy qua `cmd /C`. Mỗi server phải được tick **Trust this server** trong
+Settings thì tool của nó mới được expose/gọi — server stdio chạy code tuỳ ý trên máy, chỉ tin cậy
+server bạn tự cài và đã xem qua.
+
+## Bảo mật
+
+- **API key** lưu trong OS keyring (Windows Credential Manager qua `keyring` crate); key plaintext
+  cũ trong `settings.json` được tự migrate sang keyring rồi xoá khỏi file.
+- **Quyền theo phạm vi:** modal permission có nút "Always allow this command/path" (grant đúng lệnh
+  `bash` hoặc đúng đường dẫn `write/edit`) bên cạnh grant rộng cả tool; nút 🛡 trên top bar liệt kê
+  grant của session và cho thu hồi từng cái hoặc toàn bộ.
+- **Lệnh phá hoại** (`rm -rf`, `del /f`, `format`, `shutdown`, `git push --force`…) luôn hỏi lại dù
+  đã grant `bash`; subagent không chạy được lệnh phá hoại. **Bash blocklist** trong Settings chặn
+  hẳn theo chuỗi con.
+- **Giới hạn workspace:** `read/write/edit/glob/grep/list` chỉ thao tác trong thư mục session
+  (chặn `..`/đường dẫn tuyệt đối/symlink escape) trừ khi bật "Allow tools outside the workspace".
+- **Auto-check:** `check_command` của dự án chỉ tự chạy khi dự án đã được trust (hỏi một lần, lưu vào
+  Settings → trusted projects). Sau khi sửa file, agent chạy check → đọc lỗi → tự sửa → chạy lại,
+  giới hạn `check_max_rounds` vòng lỗi mỗi turn (mặc định 3, đặt trong Settings).
+
+## Checkpoint · Git · Token
+
+- **Checkpoint / Undo:** trước mỗi `write/edit/multi_edit` được duyệt, nội dung cũ của mọi file bị
+  động đến được snapshot vào `<appData>/checkpoints/<session>/`. Nút ⏪ trên top bar liệt kê
+  checkpoint (mới nhất trước, tối đa 50) và khôi phục về thời điểm bất kỳ — ghi lại nội dung cũ hoặc
+  xoá file chưa tồn tại trước đó, đồng thời bỏ các checkpoint mới hơn.
+- **Diff preview:** hộp thoại permission hiển thị diff trước khi áp dụng cho `write/edit/multi_edit`
+  (trước/sau theo dòng, cap 12k ký tự) — duyệt là duyệt đúng thay đổi đã xem.
+- **Git panel:** nút ⑂ trên top bar xem `status`/`diff`, commit (tuỳ chọn stage tất cả) và tạo nhánh
+  mới — gọi `git` cục bộ trong thư mục session.
+- **Token & cost:** mỗi bước gọi model được ước lượng token (in/out, tính theo text) + chi phí USD
+  theo bảng giá xấp xỉ theo tên model; chip hiển thị trên top bar và lưu trong session
+  (`session.usage`).
+- **Model fallback:** Settings → "Fallback models" (`Provider||model`, phân tách bằng dấu phẩy) —
+  khi model chính lỗi trước khi trả lời, thử lần lượt theo thứ tự.
+- **Review mode:** agent profile thứ ba (build · plan · review) — chỉ đọc code và đề xuất patch dạng
+  diff, không sửa file/chạy lệnh.
+- **Skills:** `.bytwcode/skills/<tên>/SKILL.md` (hoặc `<tên>.md`) được liệt kê trong system prompt
+  (tên + mô tả + đường dẫn); agent đọc nguyên file khi task khớp.
+- **Project memory:** kiến thức bền vững của dự án (build command, convention, pitfall) nằm trong
+  `.bytwcode/memory.md` — được load như project rules mỗi session; agent được hướng dẫn tự append
+  khi học được điều mới.
+- **Reliability layer:** giới hạn số bước model mỗi turn (`max_steps`, mặc định 50) và loop guard
+  chặn lặp y hệt một tool call quá `max_tool_repeats` lần (mặc định 3) — đặt trong Settings.
+- **Capability registry + endpoint test:** mỗi provider khai báo tools/vision/reasoning (checkbox
+  trong Settings) thay vì đoán theo tên model; nút **Test** gửi request 1 token để kiểm tra
+  endpoint/model/auth kèm độ trễ.
+- **Task Resume:** đóng app giữa turn → mở lại, banner "Resume turn" cho phép tiếp tục từ đúng chỗ
+  bị ngắt (tool_use dang được đóng sạch trước khi chạy lại).
+- **Ctrl+K palette:** tìm nhanh session, slash command, new chat, settings, đổi theme/ngôn ngữ.
 
 ## Ảnh đính kèm (vision)
 

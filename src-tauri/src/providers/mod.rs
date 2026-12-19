@@ -33,6 +33,14 @@ pub async fn stream_chat(
     thinking_budget: u32,
     tx: Sender<StreamEvent>,
 ) {
+    // Capability registry: gate images and tool definitions instead of
+    // guessing what a custom/local endpoint accepts.
+    let messages = if cfg.capabilities.vision {
+        messages
+    } else {
+        strip_images(&messages)
+    };
+    let tools = if cfg.capabilities.tools { tools } else { Vec::new() };
     let result = match cfg.kind {
         crate::models::ProviderKind::Anthropic => {
             anthropic::stream(
@@ -66,6 +74,23 @@ pub async fn stream_chat(
     }
 }
 
+/// Removes `Block::Image` attachments for endpoints without vision support.
+fn strip_images(messages: &[Message]) -> Vec<Message> {
+    messages
+        .iter()
+        .map(|m| Message {
+            id: m.id.clone(),
+            role: m.role,
+            blocks: m
+                .blocks
+                .iter()
+                .filter(|b| !matches!(b, crate::models::Block::Image { .. }))
+                .cloned()
+                .collect(),
+        })
+        .collect()
+}
+
 /// Accumulates raw bytes and yields complete SSE `data:` payload strings.
 pub struct SseBuffer {
     buf: String,
@@ -92,7 +117,7 @@ impl SseBuffer {
     }
 }
 
-fn http_client() -> Result<reqwest::Client, String> {
+pub fn http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(30))
         .build()

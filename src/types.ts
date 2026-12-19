@@ -24,6 +24,12 @@ export interface TodoItem {
   priority?: string;
 }
 
+export interface SessionUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  cost_usd: number;
+}
+
 export interface Session {
   id: string;
   title: string;
@@ -33,6 +39,16 @@ export interface Session {
   messages: Message[];
   grants: string[];
   todos?: TodoItem[];
+  /** Estimated token/cost totals for this session. */
+  usage?: SessionUsage;
+}
+
+export interface CheckpointMeta {
+  id: string;
+  tool: string;
+  summary: string;
+  paths: { path: string; existed: boolean; blob: string }[];
+  created_at: string;
 }
 
 export interface SessionMeta {
@@ -46,12 +62,22 @@ export interface SessionMeta {
 
 export type ProviderKind = "anthropic" | "openai";
 
+/** Declared model capabilities (default: all true) for custom/local endpoints. */
+export interface ProviderCapabilities {
+  tools: boolean;
+  vision: boolean;
+  reasoning: boolean;
+}
+
 export interface ProviderConfig {
   name: string;
   kind: ProviderKind;
   base_url: string;
   api_key: string;
   models: string[];
+  /** OpenAI-compatible only: "auto" | "max_tokens" | "max_completion_tokens". */
+  max_tokens_field?: string;
+  capabilities?: ProviderCapabilities;
 }
 
 export interface McpServerConfig {
@@ -59,6 +85,8 @@ export interface McpServerConfig {
   command: string;
   args: string[];
   env: Record<string, string>;
+  /** Must be true before its tools are exposed or executed. */
+  trusted: boolean;
 }
 
 export interface SlashCommand {
@@ -84,6 +112,20 @@ export interface Settings {
   agent_models: Record<string, string>;
   /** Brave Search API key for the `web_search` tool (empty = tool unavailable). */
   search_api_key: string;
+  /** Substrings (case-insensitive) that block a bash command outright. */
+  command_blocklist: string[];
+  /** Allow file tools outside the session working directory (default false). */
+  allow_outside_workspace: boolean;
+  /** Canonical project paths whose check_command may run without asking. */
+  trusted_projects: string[];
+  /** Fallback models tried in order when the primary call fails: "provider||model". */
+  fallback_models: string[];
+  /** Max auto-check (build/test) rounds per turn after edits (default 3). */
+  check_max_rounds: number;
+  /** Max model steps per turn (default 50). */
+  max_steps: number;
+  /** Max identical tool-call repeats per turn before the loop guard (default 3). */
+  max_tool_repeats: number;
 }
 
 export type AgentStatus = "idle" | "running" | "waiting_permission" | "error" | "cancelled";
@@ -94,6 +136,10 @@ export interface PermissionRequest {
   tool: string;
   input: unknown;
   summary: string;
+  /** Scoped grant key (`bash::cmd`, `edit::path`, `project::path`) if available. */
+  scoped?: string | null;
+  /** Diff preview for write/edit/multi_edit before applying. */
+  diff?: string | null;
 }
 
 export interface AgentInfo {

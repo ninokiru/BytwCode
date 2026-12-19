@@ -4,6 +4,7 @@ use crate::tools::{truncate_chars, ToolDef};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::time::Duration;
 use tokio::sync::mpsc::Sender;
 
 fn block_to_json(b: &Block, include_thinking: bool) -> Option<Value> {
@@ -162,7 +163,12 @@ pub async fn stream(
     } else {
         max_tokens.clamp(1_024, limit.max(1_024))
     };
-    let mut thinking = fit_thinking(thinking_budget, max_out);
+    // Extended thinking only when the provider declares reasoning support.
+    let mut thinking = if cfg.capabilities.reasoning {
+        fit_thinking(thinking_budget, max_out)
+    } else {
+        0
+    };
 
     let mut tool_defs: Vec<Value> = tools
         .iter()
@@ -180,22 +186,39 @@ pub async fn stream(
 
     let client = http_client()?;
     let mut attempts = 0u32;
+    let mut retries = 0u32;
     let resp = loop {
         let body = build_body(model, max_out, thinking, system, &tool_defs, messages);
-        let resp = client
+        let sent = client
             .post(&url)
             .header("x-api-key", &cfg.api_key)
             .header("anthropic-version", "2023-06-01")
             .header("content-type", "application/json")
             .json(&body)
             .send()
-            .await
-            .map_err(|e| format!("request failed: {e}"))?;
+            .await;
+        let resp = match sent {
+            Ok(r) => r,
+            Err(e) => {
+                if retries < 2 {
+                    retries += 1;
+                    tokio::time::sleep(Duration::from_millis(400 * 2u64.pow(retries - 1))).await;
+                    continue;
+                }
+                return Err(format!("request failed: {e}"));
+            }
+        };
         if resp.status().is_success() {
             break resp;
         }
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
+        // Transient rate-limit / overloaded / server errors: retry with backoff.
+        if (status.as_u16() == 429 || status.is_server_error()) && retries < 2 {
+            retries += 1;
+            tokio::time::sleep(Duration::from_millis(400 * 2u64.pow(retries - 1))).await;
+            continue;
+        }
         if attempts < 2 {
             let lower = text.to_ascii_lowercase();
             // Some models reject max_tokens above their per-model limit:

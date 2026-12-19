@@ -207,16 +207,16 @@ pub fn all_tool_names() -> Vec<String> {
     definitions().into_iter().map(|t| t.name).collect()
 }
 
-pub async fn execute(name: &str, input: &Value, cwd: &str) -> Result<String, String> {
+pub async fn execute(name: &str, input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
     let out = match name {
-        "read" => fs::read_file(input, cwd).await,
-        "write" => fs::write_file(input, cwd).await,
-        "edit" => fs::edit_file(input, cwd).await,
-        "multi_edit" => fs::multi_edit(input, cwd).await,
+        "read" => fs::read_file(input, cwd, restrict).await,
+        "write" => fs::write_file(input, cwd, restrict).await,
+        "edit" => fs::edit_file(input, cwd, restrict).await,
+        "multi_edit" => fs::multi_edit(input, cwd, restrict).await,
         "bash" => bash::run_command(input, cwd).await,
-        "glob" => fs::glob_files(input, cwd).await,
-        "grep" => fs::grep_files(input, cwd).await,
-        "list" => fs::list_dir(input, cwd).await,
+        "glob" => fs::glob_files(input, cwd, restrict).await,
+        "grep" => fs::grep_files(input, cwd, restrict).await,
+        "list" => fs::list_dir(input, cwd, restrict).await,
         "fetch" => net::fetch_url(input).await,
         other => return Err(format!("Unknown tool: {other}")),
     };

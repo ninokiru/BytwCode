@@ -240,7 +240,7 @@ async fn fetch_tools(server: &McpServerConfig) -> Result<Vec<RemoteTool>, String
 pub async fn tool_defs(servers: &[McpServerConfig]) -> Vec<ToolDef> {
     let mut out: Vec<ToolDef> = Vec::new();
     for server in servers {
-        if server.name.trim().is_empty() || server.command.trim().is_empty() {
+        if !server.trusted || server.name.trim().is_empty() || server.command.trim().is_empty() {
             continue;
         }
         let Ok(tools) = fetch_tools(server).await else {
@@ -276,6 +276,12 @@ pub async fn call_tool(
         .iter()
         .find(|s| sanitize(&s.name) == server_key)
         .ok_or_else(|| format!("MCP server '{server_key}' is not configured"))?;
+    if !server.trusted {
+        return Err(format!(
+            "MCP server '{}' is not trusted. Enable its Trust checkbox in Settings before using its tools.",
+            server.name
+        ));
+    }
 
     let mut conn = connect(server).await?;
     let result = async {

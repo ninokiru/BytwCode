@@ -16,14 +16,64 @@ fn resolve(cwd: &str, p: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// Resolves symlinks / `..` for an existing or not-yet-existing path by
+/// canonicalising the nearest existing ancestor and re-attaching the tail.
+fn canonical_target(p: &Path) -> Result<PathBuf, String> {
+    if let Ok(c) = std::fs::canonicalize(p) {
+        return Ok(c);
+    }
+    let mut cur = p.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        let Some(name) = cur.file_name().map(|n| n.to_os_string()) else {
+            return Err(format!("cannot resolve path {}", p.display()));
+        };
+        tail.push(name);
+        if !cur.pop() {
+            return Err(format!("cannot resolve path {}", p.display()));
+        }
+        if cur.exists() {
+            break;
+        }
+    }
+    let mut base = std::fs::canonicalize(&cur)
+        .map_err(|e| format!("cannot resolve {}: {e}", cur.display()))?;
+    for part in tail.into_iter().rev() {
+        base.push(part);
+    }
+    Ok(base)
+}
+
+fn ensure_inside(cwd: &str, p: &Path, restrict: bool) -> Result<(), String> {
+    if !restrict {
+        return Ok(());
+    }
+    let root = std::fs::canonicalize(cwd)
+        .map_err(|e| format!("cannot resolve working directory {cwd}: {e}"))?;
+    let target = canonical_target(p)?;
+    if !target.starts_with(&root) {
+        return Err(format!(
+            "Path '{}' is outside the session workspace ({}). Enable 'Allow outside workspace' in Settings to permit it.",
+            p.display(),
+            root.display()
+        ));
+    }
+    Ok(())
+}
+
+fn has_parent_component(p: &Path) -> bool {
+    p.components().any(|c| matches!(c, std::path::Component::ParentDir))
+}
+
 fn is_ignored(rel: &Path) -> bool {
     rel.components()
         .any(|c| IGNORED_DIRS.contains(&c.as_os_str().to_string_lossy().as_ref()))
 }
 
-pub async fn read_file(input: &Value, cwd: &str) -> Result<String, String> {
+pub async fn read_file(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
     let path = req_str(input, "path")?;
     let p = resolve(cwd, &path)?;
+    ensure_inside(cwd, &p, restrict)?;
     let content = tokio::fs::read(&p)
         .await
         .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
@@ -80,10 +130,11 @@ pub async fn read_file(input: &Value, cwd: &str) -> Result<String, String> {
     Ok(out)
 }
 
-pub async fn write_file(input: &Value, cwd: &str) -> Result<String, String> {
+pub async fn write_file(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
     let path = req_str(input, "path")?;
     let content = req_str(input, "content")?;
     let p = resolve(cwd, &path)?;
+    ensure_inside(cwd, &p, restrict)?;
     if let Some(parent) = p.parent() {
         tokio::fs::create_dir_all(parent)
             .await
@@ -95,12 +146,13 @@ pub async fn write_file(input: &Value, cwd: &str) -> Result<String, String> {
     Ok(format!("Wrote {} bytes to {}", content.len(), p.display()))
 }
 
-pub async fn edit_file(input: &Value, cwd: &str) -> Result<String, String> {
+pub async fn edit_file(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
     let path = req_str(input, "path")?;
     let old = req_str(input, "old_string")?;
     let new = req_str(input, "new_string")?;
     let replace_all = opt_bool(input, "replace_all");
     let p = resolve(cwd, &path)?;
+    ensure_inside(cwd, &p, restrict)?;
     let content = tokio::fs::read_to_string(&p)
         .await
         .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
@@ -131,7 +183,7 @@ pub async fn edit_file(input: &Value, cwd: &str) -> Result<String, String> {
 /// Applies several `{path, old_string, new_string, replace_all?}` edits in one
 /// call. Every edit is staged in memory first, so a single bad edit aborts
 /// the whole batch without touching any file.
-pub async fn multi_edit(input: &Value, cwd: &str) -> Result<String, String> {
+pub async fn multi_edit(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
     let edits = input
         .get("edits")
         .and_then(|v| v.as_array())
@@ -147,6 +199,7 @@ pub async fn multi_edit(input: &Value, cwd: &str) -> Result<String, String> {
         let new = req_str(e, "new_string").map_err(|m| format!("edits[{idx}]: {m}"))?;
         let replace_all = opt_bool(e, "replace_all");
         let p = resolve(cwd, &path)?;
+        ensure_inside(cwd, &p, restrict)?;
         let key = p.to_string_lossy().to_string();
         let content = if let Some(c) = staged.get(&key) {
             c.clone()
@@ -199,7 +252,7 @@ pub async fn multi_edit(input: &Value, cwd: &str) -> Result<String, String> {
 }
 
 /// Lists a directory (dirs first, then files) without descending into it.
-pub async fn list_dir(input: &Value, cwd: &str) -> Result<String, String> {
+pub async fn list_dir(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
     let rel = input
         .get("path")
         .and_then(|v| v.as_str())
@@ -207,6 +260,7 @@ pub async fn list_dir(input: &Value, cwd: &str) -> Result<String, String> {
         .filter(|s| !s.is_empty())
         .unwrap_or(".");
     let p = resolve(cwd, rel)?;
+    ensure_inside(cwd, &p, restrict)?;
     let mut rd = tokio::fs::read_dir(&p)
         .await
         .map_err(|e| format!("cannot list {}: {e}", p.display()))?;
@@ -256,8 +310,17 @@ pub async fn list_dir(input: &Value, cwd: &str) -> Result<String, String> {
     Ok(out)
 }
 
-pub async fn glob_files(input: &Value, cwd: &str) -> Result<String, String> {
+pub async fn glob_files(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
     let pattern = req_str(input, "pattern")?;
+    if restrict {
+        let pat_path = Path::new(&pattern);
+        if pat_path.is_absolute() || has_parent_component(pat_path) {
+            return Err(
+                "Glob pattern must stay inside the session workspace (no absolute path or '..')."
+                    .into(),
+            );
+        }
+    }
     let base = cwd.replace('\\', "/");
     let base = base.trim_end_matches('/');
     let full = if pattern.starts_with('/') {
@@ -290,7 +353,7 @@ pub async fn glob_files(input: &Value, cwd: &str) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
-pub async fn grep_files(input: &Value, cwd: &str) -> Result<String, String> {
+pub async fn grep_files(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
     let pattern = req_str(input, "pattern")?;
     let include = input.get("include").and_then(|v| v.as_str()).map(String::from);
     let re = regex::Regex::new(&pattern).map_err(|e| format!("bad regex: {e}"))?;
@@ -310,6 +373,7 @@ pub async fn grep_files(input: &Value, cwd: &str) -> Result<String, String> {
         Some(rel) => resolve(cwd, rel)?,
         None => PathBuf::from(cwd),
     };
+    ensure_inside(cwd, &root, restrict)?;
     for entry in walkdir::WalkDir::new(&root)
         .follow_links(false)
         .into_iter()
@@ -356,4 +420,162 @@ pub async fn grep_files(input: &Value, cwd: &str) -> Result<String, String> {
         return Ok("(no matches)".into());
     }
     Ok(out.join("\n"))
+}
+
+/// Absolute paths a mutating tool call (`write`/`edit`/`multi_edit`) will
+/// touch — used for pre-change checkpoints.
+pub fn touched_paths(tool: &str, input: &Value, cwd: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    match tool {
+        "write" | "edit" => {
+            if let Some(p) = input
+                .get("path")
+                .and_then(|v| v.as_str())
+                .and_then(|p| resolve(cwd, p).ok())
+            {
+                out.push(p);
+            }
+        }
+        "multi_edit" => {
+            if let Some(arr) = input.get("edits").and_then(|v| v.as_array()) {
+                for e in arr {
+                    if let Some(p) = e
+                        .get("path")
+                        .and_then(|v| v.as_str())
+                        .and_then(|p| resolve(cwd, p).ok())
+                    {
+                        if !out.contains(&p) {
+                            out.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+const DIFF_MAX_LINES: usize = 400;
+
+fn push_diff_lines(out: &mut String, sign: char, text: &str, budget: &mut usize) {
+    for line in text.lines() {
+        if *budget == 0 {
+            out.push_str("… diff truncated\n");
+            return;
+        }
+        *budget -= 1;
+        out.push(sign);
+        out.push_str(line);
+        out.push('\n');
+    }
+}
+
+/// Simple line diff: common prefix/suffix trimmed, changed middle emitted as
+/// `-`/`+` blocks with two lines of context. Capped for the permission modal.
+fn diff_lines(label: &str, before: &str, after: &str) -> String {
+    let a: Vec<&str> = before.lines().collect();
+    let b: Vec<&str> = after.lines().collect();
+    let mut pre = 0usize;
+    while pre < a.len() && pre < b.len() && a[pre] == b[pre] {
+        pre += 1;
+    }
+    let mut suf = 0usize;
+    while suf < a.len() - pre && suf < b.len() - pre && a[a.len() - 1 - suf] == b[b.len() - 1 - suf] {
+        suf += 1;
+    }
+    let mut out = String::new();
+    out.push_str(&format!("--- {label}\n+++ {label}\n"));
+    out.push_str(&format!(
+        "@@ -{},{} +{},{} @@\n",
+        pre + 1,
+        a.len() - pre - suf,
+        pre + 1,
+        b.len() - pre - suf
+    ));
+    let ctx = 2usize;
+    let ctx_start = pre.saturating_sub(ctx);
+    for l in &a[ctx_start..pre] {
+        out.push(' ');
+        out.push_str(l);
+        out.push('\n');
+    }
+    let mut budget = DIFF_MAX_LINES;
+    push_diff_lines(&mut out, '-', &a[pre..a.len() - suf].join("\n"), &mut budget);
+    push_diff_lines(&mut out, '+', &b[pre..b.len() - suf].join("\n"), &mut budget);
+    let after_ctx_end = (a.len() - suf + ctx).min(a.len());
+    for l in &a[a.len() - suf..after_ctx_end] {
+        out.push(' ');
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
+}
+
+/// Human-readable preview of what a write/edit/multi_edit would change —
+/// shown in the permission dialog before the user approves.
+pub fn preview_diff(tool: &str, input: &Value, cwd: &str) -> Option<String> {
+    match tool {
+        "write" => {
+            let path = input.get("path").and_then(|v| v.as_str())?;
+            let content = input.get("content").and_then(|v| v.as_str())?;
+            let p = resolve(cwd, path).ok()?;
+            let before = std::fs::read_to_string(&p).unwrap_or_default();
+            let diff = if before.is_empty() {
+                format!(
+                    "--- {path} (new file)\n+++ {path}\n{}",
+                    content
+                        .lines()
+                        .take(DIFF_MAX_LINES)
+                        .map(|l| format!("+{l}\n"))
+                        .collect::<String>()
+                )
+            } else {
+                diff_lines(path, &before, content)
+            };
+            Some(crate::tools::truncate_chars(&diff, 12_000))
+        }
+        "edit" => {
+            let path = input.get("path").and_then(|v| v.as_str())?;
+            let old = input.get("old_string").and_then(|v| v.as_str())?;
+            let new = input.get("new_string").and_then(|v| v.as_str())?;
+            let replace_all = input.get("replace_all").and_then(|v| v.as_bool()).unwrap_or(false);
+            let p = resolve(cwd, path).ok()?;
+            let before = std::fs::read_to_string(&p).unwrap_or_default();
+            if before.contains(old) {
+                let after = if replace_all {
+                    before.replace(old, new)
+                } else {
+                    before.replacen(old, new, 1)
+                };
+                Some(crate::tools::truncate_chars(&diff_lines(path, &before, &after), 12_000))
+            } else {
+                let mut s = format!("--- {path}\n@@ old_string not found in file @@\n");
+                s.push_str(&format!(
+                    "-{}\n+{}\n",
+                    crate::tools::truncate_chars(old, 500),
+                    crate::tools::truncate_chars(new, 500)
+                ));
+                Some(s)
+            }
+        }
+        "multi_edit" => {
+            let arr = input.get("edits").and_then(|v| v.as_array())?;
+            let mut out = String::new();
+            let mut budget = DIFF_MAX_LINES;
+            for (i, e) in arr.iter().enumerate() {
+                let path = e.get("path").and_then(|v| v.as_str()).unwrap_or("?");
+                let old = e.get("old_string").and_then(|v| v.as_str()).unwrap_or("");
+                let new = e.get("new_string").and_then(|v| v.as_str()).unwrap_or("");
+                out.push_str(&format!("--- {path} (edit {})\n@@ - @@\n", i + 1));
+                push_diff_lines(&mut out, '-', old, &mut budget);
+                push_diff_lines(&mut out, '+', new, &mut budget);
+                if budget == 0 {
+                    break;
+                }
+            }
+            Some(crate::tools::truncate_chars(&out, 12_000))
+        }
+        _ => None,
+    }
 }

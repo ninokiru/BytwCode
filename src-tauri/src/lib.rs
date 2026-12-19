@@ -1,11 +1,14 @@
 mod agent;
 mod agents;
+mod checkpoint;
 mod commands;
 mod compact;
+mod git;
 mod mcp;
 mod models;
 mod project;
 mod providers;
+mod secrets;
 mod store;
 mod tools;
 
@@ -45,11 +48,23 @@ pub fn run() {
             commands::send_message,
             commands::cancel_turn,
             commands::respond_permission,
+            commands::revoke_grant,
             commands::list_agents,
             commands::pick_folder,
             commands::list_commands,
             commands::suggest_files,
             commands::compact_session,
+            commands::list_checkpoints,
+            commands::restore_checkpoint,
+            commands::git_status,
+            commands::git_diff,
+            commands::git_log,
+            commands::git_commit,
+            commands::git_branch,
+            commands::git_create_branch,
+            commands::git_is_repo,
+            commands::test_provider,
+            commands::resume_turn,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

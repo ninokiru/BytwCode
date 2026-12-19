@@ -1397,3 +1397,189 @@ select.full {
   object-fit: contain;
   background: var(--panel2);
 }
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  margin: 6px 0;
+}
+.grants-wrap {
+  position: relative;
+}
+.grants-btn {
+  width: auto;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.grants-panel {
+  position: absolute;
+  top: 30px;
+  left: 0;
+  z-index: 40;
+  min-width: 260px;
+  max-width: 420px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.grants-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.grant-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.grant-row > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+.perm-diff {
+  max-height: 220px;
+  overflow: auto;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre;
+  user-select: text;
+}
+.usage-chip {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.git-panel {
+  min-width: 420px;
+  max-width: 560px;
+  max-height: 70vh;
+  overflow: auto;
+}
+.git-tabs {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.git-tabs button {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.git-tabs button.active {
+  color: var(--text);
+  background: var(--panel2);
+}
+.git-body {
+  max-height: 260px;
+  overflow: auto;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre;
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  user-select: text;
+}
+.git-commit-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.git-commit-row input[type="text"],
+.git-commit-row input:not([type]) {
+  flex: 1;
+}
+
+.cap-row {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.cap-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.resume-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin: 8px 16px 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel2);
+  font-size: 13px;
+}
+.resume-bar span { flex: 1; }
+.palette {
+  top: 12vh;
+  transform: none;
+  width: 520px;
+  max-width: 92vw;
+  padding: 10px;
+}
+.palette-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+.palette-list {
+  max-height: 46vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+}
+.palette-item.active { background: var(--panel2); }
+.palette-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-hint {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}

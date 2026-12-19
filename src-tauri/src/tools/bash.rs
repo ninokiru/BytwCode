@@ -3,6 +3,38 @@ use serde_json::Value;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+pub fn normalize_command(cmd: &str) -> String {
+    cmd.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Returns the matching blocklist entry when `cmd` contains it (case-insensitive).
+pub fn blocked_reason(cmd: &str, blocklist: &[String]) -> Option<String> {
+    let lower = cmd.to_ascii_lowercase();
+    for raw in blocklist {
+        let pat = raw.trim().to_ascii_lowercase();
+        if !pat.is_empty() && lower.contains(&pat) {
+            return Some(raw.trim().to_string());
+        }
+    }
+    None
+}
+
+/// Conservative heuristic for commands that deserve an explicit prompt even
+/// when the whole `bash` tool was previously granted for the session.
+pub fn is_destructive(cmd: &str) -> bool {
+    let lower = cmd.to_ascii_lowercase();
+    const NEEDLES: &[&str] = &[
+        "rm -rf", "rm -fr", "rm -r -f", "rmdir /s", "rd /s", "del /f", "del /s", "del /q",
+        "erase /", "format ", "diskpart", "shutdown", "restart-computer", "stop-computer",
+        "bcdedit", "reg delete", "reg add", "takeown", "icacls", "remove-item -recurse",
+        "remove-item -r", "remove-item -force", "mkfs", "dd if=", "> /dev/", "chmod -r",
+        "chown -r", "git reset --hard", "git clean -fd", "git push --force", "npm publish",
+        "cargo publish", "pip uninstall", "drop database", "drop table", "truncate table",
+        "| iex", "| bash", "| sh",
+    ];
+    NEEDLES.iter().any(|n| lower.contains(n))
+}
+
 pub async fn run_command(input: &Value, cwd: &str) -> Result<String, String> {
     let command = req_str(input, "command")?;
     let timeout_secs = input

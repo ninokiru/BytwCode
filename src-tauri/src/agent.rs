@@ -36,6 +36,9 @@ fn system_prompt(cwd: &str, agent: &agents::AgentDef) -> String {
             "- Prefer edit over write for existing files; read a file before editing it. Use multi_edit to apply several replacements (possibly across files) in one call — it writes nothing if any edit fails.\n",
         );
         rules.push_str("- Keep changes minimal and focused; do not rewrite unrelated code.\n");
+        rules.push_str(
+            "- Project memory: durable knowledge (build commands, conventions, recurring pitfalls, architecture decisions) belongs in `.bytwcode/memory.md`. When you learn something a future session must know, append a short bullet there with the edit tool instead of restating it in chat.\n",
+        );
     }
     if can_fetch {
         rules.push_str(
@@ -99,7 +102,11 @@ fn perm_summary(tool: &str, input: &Value) -> String {
                 .unwrap_or(0);
             format!("Apply {n} edit(s) in one batch")
         }
-        "bash" => tools::truncate_chars(get("command"), 120),
+        "bash" => tools::truncate_chars(get("command"), 160),
+        "auto-check" => format!(
+            "Run this project's check command after edits:\n{}",
+            tools::truncate_chars(get("command"), 160)
+        ),
         other => format!("Run tool: {other}"),
     }
 }
@@ -145,6 +152,105 @@ fn fresh_grants(app: &AppHandle, session_id: &str) -> Vec<String> {
         .flatten()
         .map(|s| s.grants)
         .unwrap_or_default()
+}
+
+/// Lexically normalised absolute path (no filesystem access) used as the
+/// scoped grant key for file tools.
+fn abs_path(cwd: &str, p: &str) -> String {
+    let path = std::path::Path::new(p);
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::path::Path::new(cwd).join(path)
+    };
+    let mut out = std::path::PathBuf::new();
+    for c in joined.components() {
+        use std::path::Component::*;
+        match c {
+            CurDir => {}
+            ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out.to_string_lossy().to_string()
+}
+
+/// Grant key scoped to the exact command (bash) or path (write/edit/multi_edit).
+fn scoped_key(tool: &str, input: &Value, cwd: &str) -> Option<String> {
+    let get = |k: &str| {
+        input
+            .get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    match tool {
+        "bash" => {
+            let cmd = get("command");
+            if cmd.is_empty() {
+                None
+            } else {
+                Some(format!("bash::{}", tools::bash::normalize_command(&cmd)))
+            }
+        }
+        "write" | "edit" => {
+            let p = get("path");
+            if p.is_empty() {
+                None
+            } else {
+                Some(format!("{tool}::{}", abs_path(cwd, &p)))
+            }
+        }
+        "multi_edit" => {
+            let mut paths: Vec<String> = input
+                .get("edits")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|e| e.get("path").and_then(|v| v.as_str()))
+                        .map(|p| abs_path(cwd, p.trim()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            paths.sort();
+            paths.dedup();
+            if paths.is_empty() {
+                None
+            } else {
+                Some(format!("multi_edit::{}", paths.join("|")))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// A tool call is pre-approved when the session granted the whole tool or
+/// the exact scoped key for this command/path.
+fn permit_granted(grants: &[String], tname: &str, input: &Value, cwd: &str) -> bool {
+    if grants.iter().any(|g| g == tname) {
+        return true;
+    }
+    match scoped_key(tname, input, cwd) {
+        Some(key) => grants.iter().any(|g| g == &key),
+        None => false,
+    }
+}
+
+fn canonical_cwd(cwd: &str) -> String {
+    std::fs::canonicalize(cwd)
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| abs_path(cwd, "."))
+}
+
+fn project_trusted(settings: &crate::models::Settings, cwd: &str) -> bool {
+    let root = canonical_cwd(cwd);
+    settings
+        .trusted_projects
+        .iter()
+        .any(|p| canonical_cwd(p) == root)
 }
 
 // ── Context-window management ────────────────────────────────────────────────
@@ -432,26 +538,42 @@ async fn stream_step(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn request_permission(
     app: &AppHandle,
     state: &Arc<AppState>,
     sid: &str,
     tname: &str,
     tinput: &Value,
+    cwd: &str,
+    scoped_override: Option<String>,
 ) -> bool {
     emit(app, "agent://status", json!({ "session": sid, "state": "waiting_permission" }));
     let pid = uuid::Uuid::new_v4().to_string();
     let (ptx, prx) = tokio::sync::oneshot::channel::<PermDecision>();
+    let scoped = scoped_override.or_else(|| scoped_key(tname, tinput, cwd));
     state.pending.lock().unwrap().insert(
         pid.clone(),
-        PendingPermission { tx: ptx, session_id: sid.to_string(), tool: tname.to_string() },
+        PendingPermission {
+            tx: ptx,
+            session_id: sid.to_string(),
+            tool: tname.to_string(),
+            scoped: scoped.clone(),
+        },
     );
+    let diff = if matches!(tname, "write" | "edit" | "multi_edit") {
+        crate::tools::fs::preview_diff(tname, tinput, cwd)
+    } else {
+        None
+    };
     emit(
         app,
         "agent://permission-request",
         json!({
             "id": pid, "session": sid, "tool": tname,
             "input": tinput, "summary": perm_summary(tname, tinput),
+            "scoped": scoped,
+            "diff": diff,
         }),
     );
 
@@ -479,6 +601,7 @@ struct ExecCtx {
     allowed: &'static [&'static str],
     max_tokens: u32,
     context_limit: u32,
+    thinking_budget: u32,
     /// Snapshot of Settings taken at turn start (MCP servers, search key, per-agent models).
     settings: crate::models::Settings,
 }
@@ -490,8 +613,13 @@ async fn exec_tool(
     tinput: &Value,
 ) -> Result<String, String> {
     let is_mcp = tname.starts_with("mcp__");
-    let allowed = ctx.allowed.iter().any(|a| *a == tname)
-        || (is_mcp && !ctx.settings.mcp_servers.is_empty());
+    let has_trusted_mcp = ctx
+        .settings
+        .mcp_servers
+        .iter()
+        .any(|s| s.trusted && !s.name.trim().is_empty() && !s.command.trim().is_empty());
+    let allowed =
+        ctx.allowed.iter().any(|a| *a == tname) || (is_mcp && has_trusted_mcp);
     if !allowed {
         return Err(format!(
             "'{tname}' is not available in this agent mode. Available tools: {}.",
@@ -516,19 +644,41 @@ async fn exec_tool(
             .await
             .map(|s| tools::cap_output(&s));
     }
+    if tname == "bash" {
+        let cmd = tinput
+            .get("command")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if let Some(hit) = tools::bash::blocked_reason(cmd, &ctx.settings.command_blocklist) {
+            return Err(format!(
+                "Command blocked by Settings command_blocklist (matched '{hit}')."
+            ));
+        }
+        if ctx.is_subagent && tools::bash::is_destructive(cmd) {
+            return Err(
+                "Destructive shell commands cannot run from a subagent; ask the main agent so the user can approve them explicitly."
+                    .to_string(),
+            );
+        }
+    }
     if ctx.is_subagent && tools::is_gated(tname) {
         // Subagents never raise permission prompts (that would race with the
-        // main agent's UI dialog) — gated tools work only if already granted.
-        let granted = fresh_grants(&ctx.app, &ctx.sid)
-            .iter()
-            .any(|g| g.as_str() == tname);
+        // main agent's UI dialog) — gated tools work only if already granted
+        // for this tool or for the exact command/path.
+        let granted = permit_granted(&fresh_grants(&ctx.app, &ctx.sid), tname, tinput, &ctx.cwd);
         if !granted {
             return Err(format!(
                 "Tool '{tname}' is not available to subagents in this session: the user has not granted it. Report what needs to be done in your final answer so the main agent can ask the user to approve '{tname}'."
             ));
         }
     }
-    tools::execute(tname, tinput, &ctx.cwd).await
+    tools::execute(
+        tname,
+        tinput,
+        &ctx.cwd,
+        !ctx.settings.allow_outside_workspace,
+    )
+    .await
 }
 
 /// `todo_write` is session state, not a filesystem action: persist the list on
@@ -669,6 +819,7 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
         allowed: sub.tools,
         max_tokens: parent.max_tokens,
         context_limit: parent.context_limit,
+        thinking_budget: parent.thinking_budget,
         settings: parent.settings.clone(),
     };
 
@@ -802,8 +953,8 @@ pub async fn run_turn(
     app: AppHandle,
     state: Arc<AppState>,
     session_id: String,
-    cfg: ProviderConfig,
-    model: String,
+    mut cfg: ProviderConfig,
+    mut model: String,
     agent: String,
     cancel: Arc<AtomicBool>,
 ) {
@@ -815,6 +966,13 @@ pub async fn run_turn(
     let max_tokens = settings.max_tokens;
     let context_limit = settings.context_limit;
     let thinking_budget = settings.thinking_budget;
+    // Consecutive auto-check rounds that failed in this turn (bounded).
+    let mut check_rounds = 0u32;
+    // Reliability layer: model-step cap + identical-tool-call loop guard.
+    let max_steps = settings.max_steps.max(10);
+    let max_repeats = settings.max_tool_repeats.max(1);
+    let mut steps = 0u32;
+    let mut tool_counts: HashMap<String, u32> = HashMap::new();
 
     let agent_def = agents::primary(&agent);
     let mut defs = tools::definitions_for(agent_def.name);
@@ -830,6 +988,15 @@ pub async fn run_turn(
             emit(&app, "agent://status", json!({ "session": sid, "state": "cancelled" }));
             return;
         }
+        steps += 1;
+        if steps > max_steps {
+            let msg = format!(
+                "Turn stopped after {max_steps} model steps (Settings → max steps). Continue with a follow-up message if more work is needed."
+            );
+            emit(&app, "agent://error", json!({ "session": sid, "message": msg }));
+            emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
+            return;
+        }
 
         // 1. Load session & build request
         let Some(mut session) = store::load_session(&app, &sid).ok().flatten() else {
@@ -841,13 +1008,13 @@ pub async fn run_turn(
         let system = with_project_rules(system_prompt(&cwd, agent_def), &cwd);
 
         // 2. Stream from provider
-        let outcome = stream_step(
+        let mut outcome = stream_step(
             &app,
             "agent://token",
             json!({ "session": sid }),
             cfg.clone(),
             model.clone(),
-            system,
+            system.clone(),
             session.messages.clone(),
             defs.clone(),
             max_tokens,
@@ -856,6 +1023,64 @@ pub async fn run_turn(
             &cancel,
         )
         .await;
+
+        // 2b. Model router fallback: if the primary call failed before
+        // producing any output, try each configured fallback "provider||model"
+        // in order and keep the one that succeeds for the rest of the turn.
+        if outcome.error.is_some()
+            && !outcome.cancelled
+            && outcome.text.trim().is_empty()
+            && outcome.thinking.trim().is_empty()
+            && outcome.tool_calls.is_empty()
+            && !cancel.load(Ordering::Relaxed)
+        {
+            for entry in &settings.fallback_models {
+                let Some((pname, mname)) = entry.split_once("||") else {
+                    continue;
+                };
+                let pname = pname.trim();
+                let mname = mname.trim();
+                if mname.is_empty() {
+                    continue;
+                }
+                let Some(pcfg) = settings.providers.iter().find(|p| p.name == pname) else {
+                    continue;
+                };
+                if pcfg.name == cfg.name && mname == model {
+                    continue;
+                }
+                let retry = stream_step(
+                    &app,
+                    "agent://token",
+                    json!({ "session": sid }),
+                    pcfg.clone(),
+                    mname.to_string(),
+                    system.clone(),
+                    session.messages.clone(),
+                    defs.clone(),
+                    max_tokens,
+                    context_limit,
+                    thinking_budget,
+                    &cancel,
+                )
+                .await;
+                if retry.error.is_none() && !retry.cancelled {
+                    cfg = pcfg.clone();
+                    model = mname.to_string();
+                    emit(
+                        &app,
+                        "agent://status",
+                        json!({ "session": sid, "state": "running", "fallback": format!("{pname}/{mname}") }),
+                    );
+                    outcome = retry;
+                    break;
+                }
+                if retry.cancelled {
+                    outcome = retry;
+                    break;
+                }
+            }
+        }
 
         // 3. Handle interruption / errors (persist partial text so nothing is lost)
         if outcome.cancelled || outcome.error.is_some() {
@@ -875,6 +1100,35 @@ pub async fn run_turn(
             }
             return;
         }
+
+        // 3b. Token/cost accounting (estimated from text, not provider billing).
+        let prompt_tokens = estimate_tokens(&system) as u64
+            + session.messages.iter().map(|m| message_tokens(m) as u64).sum::<u64>();
+        let mut completion_src = String::new();
+        completion_src.push_str(&outcome.text);
+        completion_src.push_str(&outcome.thinking);
+        for (_, name, input) in &outcome.tool_calls {
+            completion_src.push_str(name);
+            completion_src.push_str(&input.to_string());
+        }
+        let completion_tokens = estimate_tokens(&completion_src) as u64;
+        let step_cost = crate::models::estimate_cost_usd(&model, prompt_tokens, completion_tokens);
+        session.usage.prompt_tokens += prompt_tokens;
+        session.usage.completion_tokens += completion_tokens;
+        session.usage.cost_usd += step_cost;
+        emit(
+            &app,
+            "agent://usage",
+            json!({
+                "session": sid,
+                "usage": session.usage,
+                "model": model,
+                "step_prompt_tokens": prompt_tokens,
+                "step_completion_tokens": completion_tokens,
+                "step_cost_usd": step_cost,
+                "context_limit": context_limit,
+            }),
+        );
 
         // 4. Assemble assistant message
         let mut blocks: Vec<Block> = Vec::new();
@@ -930,6 +1184,7 @@ pub async fn run_turn(
             allowed: agent_def.tools,
             max_tokens,
             context_limit,
+            thinking_budget,
             settings: settings.clone(),
         };
 
@@ -946,6 +1201,38 @@ pub async fn run_turn(
             }
             let (tid, tname, tinput) = outcome.tool_calls[i].clone();
 
+            // Loop guard: the exact same tool call (name + JSON input) may only
+            // repeat max_repeats times per turn — beyond that it is refused so
+            // the model must change approach instead of spinning.
+            let repeat_key = format!(
+                "{}::{}",
+                tname,
+                serde_json::to_string(&tinput).unwrap_or_default()
+            );
+            let repeat_count = {
+                let c = tool_counts.entry(repeat_key).or_insert(0);
+                *c += 1;
+                *c
+            };
+            if repeat_count > max_repeats {
+                let content = format!(
+                    "[loop guard] This exact tool call already ran {max_repeats} time(s) this turn. Do not repeat it — change the input, use different tools, or report the blocker to the user."
+                );
+                emit(
+                    &app,
+                    "agent://tool-start",
+                    json!({ "session": sid, "id": tid, "name": tname, "input": tinput }),
+                );
+                emit(
+                    &app,
+                    "agent://tool-end",
+                    json!({ "session": sid, "id": tid, "output": content, "is_error": true }),
+                );
+                results.push(Block::ToolResult { tool_use_id: tid, content, is_error: true });
+                i += 1;
+                continue;
+            }
+
             if tools::is_gated(&tname) {
                 // Gated tools run one at a time behind an explicit approval.
                 emit(
@@ -953,12 +1240,54 @@ pub async fn run_turn(
                     "agent://tool-start",
                     json!({ "session": sid, "id": tid, "name": tname, "input": tinput }),
                 );
-                let approved = if fresh_grants(&app, &sid).iter().any(|g| g == &tname) {
+                if tname == "bash" {
+                    let cmd = tinput.get("command").and_then(|v| v.as_str()).unwrap_or("");
+                    if let Some(hit) =
+                        tools::bash::blocked_reason(cmd, &settings.command_blocklist)
+                    {
+                        let content = format!(
+                            "Command blocked by Settings command_blocklist (matched '{hit}')."
+                        );
+                        answered.push(tid.clone());
+                        emit(
+                            &app,
+                            "agent://tool-end",
+                            json!({ "session": sid, "id": tid, "output": content, "is_error": true }),
+                        );
+                        results.push(Block::ToolResult {
+                            tool_use_id: tid,
+                            content,
+                            is_error: true,
+                        });
+                        i += 1;
+                        continue;
+                    }
+                }
+                let grants = fresh_grants(&app, &sid);
+                let destructive = tname == "bash"
+                    && tools::bash::is_destructive(
+                        tinput.get("command").and_then(|v| v.as_str()).unwrap_or(""),
+                    );
+                let approved = if !destructive && permit_granted(&grants, &tname, &tinput, &cwd) {
                     true
                 } else {
-                    request_permission(&app, &state, &sid, &tname, &tinput).await
+                    request_permission(&app, &state, &sid, &tname, &tinput, &cwd, None).await
                 };
                 let output = if approved {
+                    if matches!(tname.as_str(), "write" | "edit" | "multi_edit") {
+                        let paths = crate::tools::fs::touched_paths(&tname, &tinput, &cwd);
+                        let pairs: Vec<(String, std::path::PathBuf)> = paths
+                            .into_iter()
+                            .map(|p| (p.to_string_lossy().to_string(), p))
+                            .collect();
+                        let _ = crate::checkpoint::snapshot(
+                            &app,
+                            &sid,
+                            &tname,
+                            &perm_summary(&tname, &tinput),
+                            &pairs,
+                        );
+                    }
                     exec_tool(&exec_ctx, &tid, &tname, &tinput).await
                 } else {
                     Err("User denied this action.".to_string())
@@ -988,9 +1317,42 @@ pub async fn run_turn(
             while i < outcome.tool_calls.len() && !tools::is_gated(&outcome.tool_calls[i].1) {
                 i += 1;
             }
-            let futs = (start..i).map(|k| {
-                let ctx = exec_ctx.clone();
+            // Loop guard also applies to concurrent (non-gated) calls.
+            let mut batch_calls: Vec<(String, String, Value)> = Vec::new();
+            for k in start..i {
                 let (tid, tname, tinput) = outcome.tool_calls[k].clone();
+                let repeat_key = format!(
+                    "{}::{}",
+                    tname,
+                    serde_json::to_string(&tinput).unwrap_or_default()
+                );
+                let repeat_count = {
+                    let c = tool_counts.entry(repeat_key).or_insert(0);
+                    *c += 1;
+                    *c
+                };
+                if repeat_count > max_repeats {
+                    let content = format!(
+                        "[loop guard] This exact tool call already ran {max_repeats} time(s) this turn. Do not repeat it — change the input, use different tools, or report the blocker to the user."
+                    );
+                    emit(
+                        &app,
+                        "agent://tool-start",
+                        json!({ "session": sid, "id": tid, "name": tname, "input": tinput }),
+                    );
+                    emit(
+                        &app,
+                        "agent://tool-end",
+                        json!({ "session": sid, "id": tid, "output": content, "is_error": true }),
+                    );
+                    answered.push(tid.clone());
+                    results.push(Block::ToolResult { tool_use_id: tid, content, is_error: true });
+                    continue;
+                }
+                batch_calls.push((tid, tname, tinput));
+            }
+            let futs = batch_calls.into_iter().map(|(tid, tname, tinput)| {
+                let ctx = exec_ctx.clone();
                 async move {
                     emit(
                         &ctx.app,
@@ -1036,28 +1398,80 @@ pub async fn run_turn(
         // result so the model sees failures before it finishes.
         if edited && !was_cancelled {
             if let Some(cmd) = crate::project::check_command(&cwd) {
-                let check = tools::execute(
-                    "bash",
-                    &json!({ "command": cmd, "timeout_secs": 180 }),
-                    &cwd,
-                )
-                .await;
-                let body = match check {
-                    Ok(s) => s,
-                    Err(e) => format!("error: {e}"),
+                let blocked = tools::bash::blocked_reason(&cmd, &settings.command_blocklist);
+                let allowed = if blocked.is_some() {
+                    false
+                } else {
+                    let live = store::load_settings(&app).unwrap_or_else(|_| settings.clone());
+                    if project_trusted(&live, &cwd) {
+                        true
+                    } else {
+                        let input = json!({ "command": cmd, "cwd": cwd });
+                        let scoped = Some(format!("project::{}", canonical_cwd(&cwd)));
+                        request_permission(
+                            &app,
+                            &state,
+                            &sid,
+                            "auto-check",
+                            &input,
+                            &cwd,
+                            scoped,
+                        )
+                        .await
+                    }
                 };
-                let note = format!(
-                    "\n\n[auto-check] Project check command ran after your edits: `{cmd}`\n{}\nIf it failed, fix the errors above before finishing.",
-                    tools::truncate_chars(&body, 8_000)
-                );
+                let max_rounds = settings.check_max_rounds.max(1);
+                let note = if !allowed {
+                    match blocked {
+                        Some(hit) => format!(
+                            "\n\n[auto-check] Project check command was blocked by Settings command_blocklist (matched '{hit}')."
+                        ),
+                        None => "\n\n[auto-check] Project check command was skipped: the user did not trust this project's check command (Settings → trusted projects).".to_string(),
+                    }
+                } else if check_rounds >= max_rounds {
+                    format!(
+                        "\n\n[auto-check] Auto-debug limit reached ({max_rounds} failed check round(s) this turn). Stopping automatic check runs — summarize remaining failures for the user."
+                    )
+                } else {
+                    check_rounds += 1;
+                    let check = tools::execute(
+                        "bash",
+                        &json!({ "command": cmd, "timeout_secs": 180 }),
+                        &cwd,
+                        true,
+                    )
+                    .await;
+                    let body = match check {
+                        Ok(s) => s,
+                        Err(e) => format!("error: {e}"),
+                    };
+                    let failed = body.contains("[exit code:") || body.starts_with("error:");
+                    if !failed {
+                        // Passing check resets the auto-debug round counter.
+                        check_rounds = 0;
+                    }
+                    emit(
+                        &app,
+                        "agent://status",
+                        json!({
+                            "session": sid, "state": "running", "check": cmd,
+                            "round": check_rounds, "max_rounds": max_rounds,
+                        }),
+                    );
+                    format!(
+                        "\n\n[auto-check] Project check command ran after your edits (round {check_rounds}/{max_rounds}, {status}): `{cmd}`\n{}\n{guidance}",
+                        tools::truncate_chars(&body, 8_000),
+                        status = if failed { "failed" } else { "passed" },
+                        guidance = if failed {
+                            "Fix the errors above, then re-run the check to confirm before finishing."
+                        } else {
+                            "The check passed — finish up and summarize."
+                        }
+                    )
+                };
                 if let Some(Block::ToolResult { content, .. }) = results.last_mut() {
                     content.push_str(&note);
                 }
-                emit(
-                    &app,
-                    "agent://status",
-                    json!({ "session": sid, "state": "running", "check": cmd }),
-                );
             }
         }
 

@@ -48,6 +48,7 @@ pub fn rules_for(cwd: &str) -> String {
     for (label, rel) in [
         ("AGENTS.md", "AGENTS.md"),
         (".bytwcode/rules.md", ".bytwcode/rules.md"),
+        (".bytwcode/memory.md", ".bytwcode/memory.md"),
     ] {
         if let Some(text) = read_text(&Path::new(cwd).join(rel)) {
             let text = text.trim();
@@ -56,17 +57,78 @@ pub fn rules_for(cwd: &str) -> String {
             }
         }
     }
-    if parts.is_empty() {
-        return String::new();
+    if !parts.is_empty() {
+        parts.push(String::new());
     }
     let joined = parts.join("\n\n");
     let max = 16_000usize;
-    if joined.chars().count() <= max {
+    let mut out = if joined.chars().count() <= max {
         joined
     } else {
         let cut: String = joined.chars().take(max).collect();
         format!("{cut}\n… [rules truncated]")
+    };
+    let skills = skills_summary(cwd);
+    if !skills.is_empty() {
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(&skills);
     }
+    out
+}
+
+/// Lists project skills under `.bytwcode/skills/<name>/SKILL.md` (name +
+/// first description line) so the agent knows which reusable procedures
+/// exist and can `read` the full SKILL.md when a task matches.
+fn skills_summary(cwd: &str) -> String {
+    let dir = Path::new(cwd).join(".bytwcode").join("skills");
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return String::new();
+    };
+    let mut rows: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let file = if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("md") {
+            path.clone()
+        } else if path.is_dir() {
+            path.join("SKILL.md")
+        } else {
+            continue;
+        };
+        let Some(raw) = read_text(&file) else {
+            continue;
+        };
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        if name.is_empty() || name.eq_ignore_ascii_case("skill") {
+            continue;
+        }
+        let desc = raw
+            .lines()
+            .map(|l| l.trim())
+            .find(|l| !l.is_empty() && !l.starts_with("---"))
+            .unwrap_or("")
+            .trim_start_matches('#')
+            .trim();
+        let rel = file
+            .strip_prefix(Path::new(cwd))
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        rows.push(format!("- `{name}` — {} (`{rel}`)", crate::tools::truncate_chars(desc, 160)));
+    }
+    if rows.is_empty() {
+        return String::new();
+    }
+    rows.sort();
+    format!(
+        "Project skills (read the SKILL.md before applying one):\n{}",
+        rows.join("\n")
+    )
 }
 
 /// The project's verification command, if configured.
