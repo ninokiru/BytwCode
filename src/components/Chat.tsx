@@ -360,6 +360,10 @@ export function Chat() {
   const settings = useStore((s) => s.settings);
   const resumeTurn = useStore((s) => s.resumeTurn);
 
+  const busy =
+    data?.status === "running" || data?.status === "waiting_permission" || compacting;
+  const busyLabel = compacting ? t.compacting : t.thinking;
+
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
@@ -374,6 +378,24 @@ export function Chat() {
       el.scrollTop = el.scrollHeight;
     }
   });
+
+  // Task resume: last assistant message has tool_use blocks that never got a
+  // tool_result (app closed / turn killed mid-flight). MUST run on every
+  // render — a hook after the early return below crashes on session load.
+  const interrupted = useMemo(() => {
+    if (!data || busy) return false;
+    const msgs = data.session.messages;
+    const last = msgs[msgs.length - 1];
+    if (!last || last.role !== "assistant") return false;
+    const pending = last.blocks.filter((b) => b.type === "tool_use");
+    if (pending.length === 0) return false;
+    const answered = new Set(
+      msgs.flatMap((m) =>
+        m.blocks.filter((b) => b.type === "tool_result").map((b) => b.tool_use_id),
+      ),
+    );
+    return pending.some((b) => !answered.has((b as { id: string }).id));
+  }, [data, busy]);
 
   if (!activeId || !data) {
     return (
@@ -405,25 +427,6 @@ export function Chat() {
     );
   }
 
-  const busy =
-    data.status === "running" || data.status === "waiting_permission" || compacting;
-  const busyLabel = compacting ? t.compacting : t.thinking;
-  // Task resume: last assistant message has tool_use blocks that never got a
-  // tool_result (app closed / turn killed mid-flight).
-  const interrupted = useMemo(() => {
-    if (busy) return false;
-    const msgs = data.session.messages;
-    const last = msgs[msgs.length - 1];
-    if (!last || last.role !== "assistant") return false;
-    const pending = last.blocks.filter((b) => b.type === "tool_use");
-    if (pending.length === 0) return false;
-    const answered = new Set(
-      msgs.flatMap((m) =>
-        m.blocks.filter((b) => b.type === "tool_result").map((b) => b.tool_use_id),
-      ),
-    );
-    return pending.some((b) => !answered.has((b as { id: string }).id));
-  }, [data.session.messages, busy]);
   const visible = data.session.messages.filter(
     (m) => !(m.role === "user" && m.blocks.every((b) => b.type === "tool_result") && m.blocks.length > 0),
   );
