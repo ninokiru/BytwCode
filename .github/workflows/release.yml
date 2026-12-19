@@ -57,6 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - id: meta
+        shell: bash
         env:
           VERSION: ${{ needs.check-version.outputs.version }}
         run: |
@@ -64,6 +65,7 @@ jobs:
           echo "tag=v${VERSION}-B${DATE}-${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
           echo "name=BytwCode v${VERSION} B${DATE} ${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
       - id: notes
+        shell: bash
         env:
           VERSION: ${{ needs.check-version.outputs.version }}
         run: |
