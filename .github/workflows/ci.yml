@@ -33,7 +33,7 @@ jobs:
         with:
           workspaces: src-tauri
       - name: Clippy
-        run: cargo clippy --all-targets
+        run: cargo clippy --all-targets --keep-going
         working-directory: src-tauri
       - name: Report errors to issue
         if: failure()
@@ -47,7 +47,7 @@ jobs:
             echo "Failed commit: $(git log -1 --format=%s)"
             echo ""
             echo '```text'
-            cargo clippy --all-targets 2>&1 | tail -100
+            cargo clippy --all-targets --keep-going 2>&1 | tail -200
             echo '```'
           } > body.md
           jq -n --arg t "CI errors @ ${GITHUB_SHA::7}" --rawfile b body.md \
