@@ -20,6 +20,10 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const compact = useStore((s) => s.compact);
   const toggleTheme = useStore((s) => s.toggleTheme);
   const toggleLang = useStore((s) => s.toggleLang);
+  const toggleSidebar = useStore((s) => s.toggleSidebar);
+  const toggleThinkMax = useStore((s) => s.toggleThinkMax);
+  const openUsage = useStore((s) => s.openUsage);
+  const setSelectedAgent = useStore((s) => s.setSelectedAgent);
   const [query, setQuery] = useState("");
   const [idx, setIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,6 +49,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
       hint: "action",
       run: () => openSettings(),
     });
+    out.push({ id: "sidebar", label: t.toggleSidebar, hint: "Ctrl+B", run: () => toggleSidebar() });
+    out.push({ id: "think-max", label: "Think Max", hint: "Ctrl+Shift+T", run: () => toggleThinkMax() });
+    out.push({ id: "usage", label: "Token & Cost Usage", hint: "action", run: () => openUsage() });
+    out.push({ id: "mode-build", label: `Mode: ${t.agentBuild}`, hint: t.agentBuildDesc, run: () => setSelectedAgent("build") });
+    out.push({ id: "mode-plan", label: `Mode: ${t.agentPlan}`, hint: t.agentPlanDesc, run: () => setSelectedAgent("plan") });
+    out.push({ id: "mode-review", label: `Mode: ${t.agentReview}`, hint: t.agentReviewDesc, run: () => setSelectedAgent("review") });
     out.push({ id: "theme", label: t.theme, hint: "action", run: () => toggleTheme() });
     out.push({ id: "lang", label: t.language, hint: "action", run: () => toggleLang() });
     out.push({
@@ -71,7 +81,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
       });
     }
     return out.filter((it) => match(it.label, it.hint)).slice(0, 40);
-  }, [query, sessions, commands, activeId, t, newSession, openSettings, toggleTheme, toggleLang, compact, send, selectSession]);
+  }, [query, sessions, commands, activeId, t, newSession, openSettings, toggleTheme, toggleLang, toggleSidebar, toggleThinkMax, openUsage, setSelectedAgent, compact, send, selectSession]);
 
   useEffect(() => {
     setIdx(0);

@@ -27,18 +27,49 @@ export function Sidebar() {
   const [onlyStarred, setOnlyStarred] = useState(false);
   const editInputRef = useRef<HTMLInputElement>(null);
 
+  const sessionData = useStore((s) => s.data);
   const starredSet = useMemo(() => new Set(starredIds), [starredIds]);
 
-  const filtered = useMemo(() => {
+  const grouped = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = sessions.filter((s) => {
       if (onlyStarred && !starredSet.has(s.id)) return false;
       if (!q) return true;
       return s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q);
     });
-    // Float starred sessions to the top while preserving original recency order.
-    return [...list].sort((a, b) => Number(starredSet.has(b.id)) - Number(starredSet.has(a.id)));
-  }, [sessions, search, onlyStarred, starredSet]);
+
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfYesterday = startOfToday - 86_400_000;
+    const startOfWeek = startOfToday - 7 * 86_400_000;
+
+    const groups: { key: string; label: string; items: typeof list }[] = [
+      { key: "starred", label: lang === "vi" ? "Đã gắn sao" : "Starred", items: [] },
+      { key: "today", label: lang === "vi" ? "Hôm nay" : "Today", items: [] },
+      { key: "yesterday", label: lang === "vi" ? "Hôm qua" : "Yesterday", items: [] },
+      { key: "week", label: lang === "vi" ? "7 ngày qua" : "Previous 7 days", items: [] },
+      { key: "older", label: lang === "vi" ? "Cũ hơn" : "Older", items: [] },
+    ];
+
+    for (const s of list) {
+      if (starredSet.has(s.id)) {
+        groups[0].items.push(s);
+        continue;
+      }
+      const ts = Date.parse(s.updated_at || s.created_at || "");
+      if (Number.isNaN(ts) || ts >= startOfToday) {
+        groups[1].items.push(s);
+      } else if (ts >= startOfYesterday) {
+        groups[2].items.push(s);
+      } else if (ts >= startOfWeek) {
+        groups[3].items.push(s);
+      } else {
+        groups[4].items.push(s);
+      }
+    }
+
+    return groups.filter((g) => g.items.length > 0);
+  }, [sessions, search, onlyStarred, starredSet, lang]);
 
   const startRename = (id: string, current: string) => {
     setEditingId(id);
@@ -71,8 +102,11 @@ export function Sidebar() {
       </div>
 
       <button type="button" className="new-chat" onClick={() => void newSession()}>
-        <Icon name="plus" size={15} strokeWidth={2.1} />
-        <span>{t.newChat}</span>
+        <span className="new-chat-left">
+          <Icon name="plus" size={14} strokeWidth={2.1} />
+          <span>{t.newChat}</span>
+        </span>
+        <kbd className="kbd-hint">Ctrl+N</kbd>
       </button>
 
       {sessions.length > 0 && (
@@ -108,94 +142,107 @@ export function Sidebar() {
       )}
 
       <div className="session-list">
-        {filtered.map((s) => {
-          const folder = s.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? s.cwd;
-          const isEditing = editingId === s.id;
-          const isStarred = starredSet.has(s.id);
-          return (
-            <div
-              key={s.id}
-              className={`session-item${s.id === activeId ? " active" : ""}${isStarred ? " starred" : ""}`}
-              onClick={() => {
-                if (!isEditing) void selectSession(s.id);
-              }}
-              onDoubleClick={() => startRename(s.id, s.title)}
-            >
-              {isEditing ? (
-                <input
-                  ref={editInputRef}
-                  className="session-rename-input"
-                  value={editTitle}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => setEditTitle(e.target.value)}
-                  onBlur={commitRename}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") commitRename();
-                    if (e.key === "Escape") setEditingId(null);
+        {grouped.map((g) => (
+          <div className="session-group" key={g.key}>
+            <div className="session-group-label">{g.label}</div>
+            {g.items.map((s) => {
+              const folder = s.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? s.cwd;
+              const isEditing = editingId === s.id;
+              const isStarred = starredSet.has(s.id);
+              const liveStatus = sessionData[s.id]?.status;
+              const isLive = liveStatus === "running" || liveStatus === "waiting_permission";
+              return (
+                <div
+                  key={s.id}
+                  className={`session-item${s.id === activeId ? " active" : ""}${isStarred ? " starred" : ""}`}
+                  onClick={() => {
+                    if (!isEditing) void selectSession(s.id);
                   }}
-                />
-              ) : (
-                <>
-                  <div className="session-title" title={s.title}>
-                    {isStarred && (
-                      <span className="inline-star" aria-hidden="true">
-                        <Icon name="star" size={11} filled />
-                      </span>
-                    )}
-                    <span>{s.title}</span>
-                  </div>
-                  <div className="session-sub" title={s.cwd}>
-                    <Icon name="folder" size={11} /> <span>{folder}</span>
-                  </div>
-                  <div className="session-actions">
-                    <button
-                      type="button"
-                      className={`session-act-btn session-star${isStarred ? " on" : ""}`}
-                      title={isStarred ? (lang === "vi" ? "Bỏ dấu sao" : "Unstar") : (lang === "vi" ? "Gắn dấu sao" : "Star")}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleStar(s.id);
+                  onDoubleClick={() => startRename(s.id, s.title)}
+                >
+                  {isEditing ? (
+                    <input
+                      ref={editInputRef}
+                      className="session-rename-input"
+                      value={editTitle}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      onBlur={commitRename}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") commitRename();
+                        if (e.key === "Escape") setEditingId(null);
                       }}
-                    >
-                      <Icon name="star" size={12} filled={isStarred} />
-                    </button>
-                    <button
-                      type="button"
-                      className="session-act-btn"
-                      title={t.renameSession}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        startRename(s.id, s.title);
-                      }}
-                    >
-                      <Icon name="pen" size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`session-act-btn session-delete${confirmId === s.id ? " sure" : ""}`}
-                      title={t.deleteSession}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (confirmId === s.id) {
-                          setConfirmId(null);
-                          void removeSession(s.id);
-                        } else {
-                          setConfirmId(s.id);
-                          setTimeout(() => {
-                            setConfirmId((cur) => (cur === s.id ? null : cur));
-                          }, 2500);
-                        }
-                      }}
-                    >
-                      {confirmId === s.id ? t.sure : <Icon name="trash" size={12} />}
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          );
-        })}
-        {filtered.length === 0 && <div className="session-empty">{t.noSessions}</div>}
+                    />
+                  ) : (
+                    <>
+                      <div className="session-title" title={s.title}>
+                        {isLive && (
+                          <span
+                            className={`session-live-dot${liveStatus === "waiting_permission" ? " waiting" : ""}`}
+                            title={liveStatus === "waiting_permission" ? t.waitingApproval : t.running}
+                          />
+                        )}
+                        {isStarred && (
+                          <span className="inline-star" aria-hidden="true">
+                            <Icon name="star" size={11} filled />
+                          </span>
+                        )}
+                        <span>{s.title}</span>
+                      </div>
+                      <div className="session-sub" title={s.cwd}>
+                        <Icon name="folder" size={11} /> <span>{folder}</span>
+                      </div>
+                      <div className="session-actions">
+                        <button
+                          type="button"
+                          className={`session-act-btn session-star${isStarred ? " on" : ""}`}
+                          title={isStarred ? (lang === "vi" ? "Bỏ dấu sao" : "Unstar") : (lang === "vi" ? "Gắn dấu sao" : "Star")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleStar(s.id);
+                          }}
+                        >
+                          <Icon name="star" size={12} filled={isStarred} />
+                        </button>
+                        <button
+                          type="button"
+                          className="session-act-btn"
+                          title={t.renameSession}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            startRename(s.id, s.title);
+                          }}
+                        >
+                          <Icon name="pen" size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`session-act-btn session-delete${confirmId === s.id ? " sure" : ""}`}
+                          title={t.deleteSession}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (confirmId === s.id) {
+                              setConfirmId(null);
+                              void removeSession(s.id);
+                            } else {
+                              setConfirmId(s.id);
+                              setTimeout(() => {
+                                setConfirmId((cur) => (cur === s.id ? null : cur));
+                              }, 2500);
+                            }
+                          }}
+                        >
+                          {confirmId === s.id ? t.sure : <Icon name="trash" size={12} />}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+        {grouped.length === 0 && <div className="session-empty">{t.noSessions}</div>}
       </div>
 
       <div className="sidebar-footer">

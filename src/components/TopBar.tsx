@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
+import { ModelPicker } from "./ModelPicker";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore, useT, showError, type AgentMode } from "../store";
 import { fmtTokens, fmtCost } from "../utils/format";
 import type { CheckpointMeta, SessionUsage } from "../types";
 
-export function TopBar({ onOpenPalette }: { onOpenPalette: () => void }) {
+export function TopBar({
+  onOpenPalette,
+  diffOpen,
+  onToggleDiff,
+}: {
+  onOpenPalette: () => void;
+  diffOpen?: boolean;
+  onToggleDiff?: () => void;
+}) {
   const t = useT();
   const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
   const settings = useStore((s) => s.settings);
@@ -355,16 +364,24 @@ export function TopBar({ onOpenPalette }: { onOpenPalette: () => void }) {
       </div>
 
       <div className="topbar-right">
-        {usage && (usage.prompt_tokens > 0 || usage.completion_tokens > 0) && (
-          <button
-            type="button"
-            className="usage-chip"
-            title={`${fmtTokens(usage.prompt_tokens)} in / ${fmtTokens(usage.completion_tokens)} out · ~${fmtCost(usage.cost_usd)}`}
-            onClick={openUsage}
-          >
-            {fmtTokens(usage.prompt_tokens)}→{fmtTokens(usage.completion_tokens)} · {fmtCost(usage.cost_usd)}
-          </button>
-        )}
+        {usage && (usage.prompt_tokens > 0 || usage.completion_tokens > 0) && (() => {
+          const ctxLimit = settings?.context_limit || 128000;
+          const pct = Math.min(100, Math.round((usage.prompt_tokens / ctxLimit) * 100));
+          const level = pct >= 90 ? "high" : pct >= 70 ? "warn" : "ok";
+          return (
+            <button
+              type="button"
+              className="usage-chip"
+              title={`${fmtTokens(usage.prompt_tokens)} in / ${fmtTokens(usage.completion_tokens)} out · ~${fmtCost(usage.cost_usd)} · Context ${pct}% (${fmtTokens(ctxLimit)} max)`}
+              onClick={openUsage}
+            >
+              <span className={`ctx-bar ${level}`} aria-hidden="true">
+                <span className="ctx-bar-fill" style={{ width: `${pct}%` }} />
+              </span>
+              {fmtTokens(usage.prompt_tokens)}→{fmtTokens(usage.completion_tokens)} · {fmtCost(usage.cost_usd)}
+            </button>
+          );
+        })()}
 
         {busy && (
           <>
@@ -394,45 +411,31 @@ export function TopBar({ onOpenPalette }: { onOpenPalette: () => void }) {
           ))}
         </div>
 
-        <select
-          className="model-select"
+        <ModelPicker
+          providers={settings?.providers ?? []}
           value={value}
-          onChange={(e) => {
-            const [provider, model] = e.target.value.split("||");
-            if (provider && model) setSelectedModel({ provider, model });
-          }}
-        >
-          {!settings || settings.providers.length === 0 ? (
-            <option value="">{t.noProvider}</option>
-          ) : (
-            <>
-              {value === "" && <option value="">{t.selectModel}</option>}
-              {settings.providers.map((p) => (
-                <optgroup key={p.name} label={p.name}>
-                  {p.models.length === 0 ? (
-                    <option value={`${p.name}||`}>
-                      {p.name} {t.noModelsSuffix}
-                    </option>
-                  ) : (
-                    p.models.map((m) => (
-                      <option key={m} value={`${p.name}||${m}`}>
-                        {m}
-                      </option>
-                    ))
-                  )}
-                </optgroup>
-              ))}
-            </>
-          )}
-        </select>
+          onChange={(provider, model) => setSelectedModel({ provider, model })}
+        />
+
+        {sid && onToggleDiff && (
+          <button
+            type="button"
+            className={`icon-btn${diffOpen ? " active" : ""}`}
+            title={t.gitDiff}
+            onClick={onToggleDiff}
+          >
+            <Icon name="file" size={15} />
+          </button>
+        )}
 
         <button
           type="button"
-          className="icon-btn cmd-btn"
+          className="cmd-trigger"
           title={`${t.commandPalette} (Ctrl+K)`}
           onClick={onOpenPalette}
         >
-          <Icon name="search" size={15} />
+          <Icon name="search" size={13} />
+          <kbd className="kbd-hint">Ctrl+K</kbd>
         </button>
 
         {(!settings || settings.providers.length === 0) && (

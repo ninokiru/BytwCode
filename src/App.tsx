@@ -8,6 +8,7 @@ import { SettingsModal } from "./components/SettingsModal";
 import { UsageModal } from "./components/UsageModal";
 import { UpdateBanner } from "./components/UpdateUI";
 import { Palette } from "./components/Palette";
+import { DiffDrawer } from "./components/DiffDrawer";
 import { Icon } from "./components/Icon";
 
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
   const newSession = useStore((s) => s.newSession);
   const openSettings = useStore((s) => s.openSettings);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [diffOpen, setDiffOpen] = useState(false);
 
   useEffect(() => {
     void init();
@@ -82,10 +84,15 @@ export default function App() {
       <Sidebar />
       {sidebarOpen && <div className="sidebar-backdrop" onClick={toggleSidebar} />}
       <div className="main">
-        <TopBar onOpenPalette={() => setPaletteOpen(true)} />
+        <TopBar
+          onOpenPalette={() => setPaletteOpen(true)}
+          diffOpen={diffOpen}
+          onToggleDiff={() => setDiffOpen((v) => !v)}
+        />
         <UpdateBanner />
         <Chat />
       </div>
+      {diffOpen && <DiffDrawer onClose={() => setDiffOpen(false)} />}
       {permissionReq && <PermissionModal />}
       {settingsOpen && <SettingsModal />}
       {usageOpen && <UsageModal />}
