@@ -191,6 +191,7 @@ pub async fn run_turn(
 
         let mut results: Vec<Block> = Vec::new();
         let mut answered: Vec<String> = Vec::new();
+        let tool_uses_all = tool_uses.clone();
 
         for (tid, tname, tinput) in tool_uses {
             if cancel.load(Ordering::Relaxed) {
@@ -241,7 +242,7 @@ pub async fn run_turn(
 
         // Cancelled mid-tools: close remaining calls so the history stays API-valid
         if was_cancelled {
-            for (tid, _, _) in &tool_uses {
+            for (tid, _, _) in &tool_uses_all {
                 if !answered.contains(tid) {
                     results.push(Block::ToolResult {
                         tool_use_id: tid.clone(),

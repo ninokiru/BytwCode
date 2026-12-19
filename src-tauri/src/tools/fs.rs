@@ -137,7 +137,7 @@ pub async fn grep_files(input: &Value, cwd: &str) -> Result<String, String> {
     let pattern = req_str(input, "pattern")?;
     let include = input.get("include").and_then(|v| v.as_str()).map(String::from);
     let re = regex::Regex::new(&pattern).map_err(|e| format!("bad regex: {e}"))?;
-    let include_matcher = include.map(|inc| {
+    let include_matcher = include.and_then(|inc| {
         // simple glob-ish: convert "*.ts" to regex
         let escaped = inc.replace('.', "\\.").replace('*', "[^/\\\\]*");
         regex::Regex::new(&format!("(^|/){escaped}$")).ok()

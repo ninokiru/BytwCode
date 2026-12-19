@@ -33,7 +33,7 @@ pub async fn run_command(input: &Value, cwd: &str) -> Result<String, String> {
     }
 
     let start = Instant::now();
-    let result = tokio::time::timeout(timeout_secs, cmd.output()).await;
+    let result = tokio::time::timeout(Duration::from_secs(timeout_secs), cmd.output()).await;
     match result {
         Err(_) => Err(format!(
             "Command timed out after {timeout_secs}s: {}",
