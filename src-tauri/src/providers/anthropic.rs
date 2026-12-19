@@ -6,24 +6,145 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use tokio::sync::mpsc::Sender;
 
-fn block_to_json(b: &Block) -> Value {
+fn block_to_json(b: &Block, include_thinking: bool) -> Option<Value> {
     match b {
-        Block::Text { text } => json!({ "type": "text", "text": text }),
+        Block::Text { text } => Some(json!({ "type": "text", "text": text })),
+        // Extended-thinking blocks must be echoed back unchanged (signature
+        // included) on tool-use continuations, and only while thinking is on.
+        Block::Thinking { thinking, signature } => {
+            if include_thinking && !signature.is_empty() {
+                Some(json!({ "type": "thinking", "thinking": thinking, "signature": signature }))
+            } else {
+                None
+            }
+        }
         Block::ToolUse { id, name, input } => {
-            json!({ "type": "tool_use", "id": id, "name": name, "input": input })
+            Some(json!({ "type": "tool_use", "id": id, "name": name, "input": input }))
         }
-        Block::ToolResult { tool_use_id, content, is_error } => {
-            json!({ "type": "tool_result", "tool_use_id": tool_use_id, "content": content, "is_error": is_error })
-        }
+        Block::ToolResult { tool_use_id, content, is_error } => Some(json!({
+            "type": "tool_result",
+            "tool_use_id": tool_use_id,
+            "content": content,
+            "is_error": is_error,
+        })),
+        Block::Image { media_type, data } => Some(json!({
+            "type": "image",
+            "source": { "type": "base64", "media_type": media_type, "data": data },
+        })),
     }
 }
 
+/// Anthropic caps max output tokens per model; asking for more is a 400.
+fn model_max_out(model: &str) -> u32 {
+    let m = model.to_ascii_lowercase();
+    if m.contains("claude-opus-4-1") {
+        32_000
+    } else if m.contains("claude-sonnet-4") || m.contains("claude-opus-4") || m.contains("claude-haiku-4") {
+        64_000
+    } else if m.contains("claude-3-7") || m.contains("claude-3-5") || m.contains("claude-3.5") {
+        8_192
+    } else if m.contains("claude-3") || m.contains("claude-2") || m.contains("claude-instant") {
+        4_096
+    } else {
+        // Unknown Claude/proxy id: stay conservative, the 400 retry lowers it.
+        8_192
+    }
+}
+
+/// Keeps the thinking budget valid for a given output cap
+/// (`1024 <= budget < max_tokens`); 0 disables thinking.
+fn fit_thinking(thinking: u32, max_out: u32) -> u32 {
+    if thinking == 0 || max_out < 2_048 {
+        return 0;
+    }
+    let cap = max_out - 1_024;
+    let t = thinking.clamp(1_024, cap);
+    if t >= max_out { 0 } else { t }
+}
+
+/// Pulls an allowed-output limit out of an Anthropic 400 message, e.g.
+/// `max_tokens: 16384 > 8192, which is the maximum allowed number of output tokens...`
+fn parse_max_tokens_hint(body: &str) -> Option<u32> {
+    let lower = body.to_ascii_lowercase();
+    let patterns = [
+        r"max_tokens[^0-9]{0,16}\d+\s*>\s*(\d{3,6})",
+        r"(?:maximum|at most|less than or equal to|<=)[^0-9]{0,24}(\d{3,6})",
+    ];
+    for pat in patterns {
+        let Ok(re) = regex::Regex::new(pat) else { continue };
+        if let Some(caps) = re.captures(&lower) {
+            if let Some(m) = caps.get(1).and_then(|m| m.as_str().parse::<u32>().ok()) {
+                return Some(m);
+            }
+        }
+    }
+    None
+}
+
+fn build_body(
+    model: &str,
+    max_out: u32,
+    thinking: u32,
+    system: &str,
+    tool_defs: &[Value],
+    messages: &[Message],
+) -> Value {
+    let include_thinking = thinking > 0;
+    let mut msg_json: Vec<Value> = messages
+        .iter()
+        .filter_map(|m| {
+            let content: Vec<Value> = m
+                .blocks
+                .iter()
+                .filter_map(|b| block_to_json(b, include_thinking))
+                .collect();
+            if content.is_empty() {
+                None
+            } else {
+                Some(json!({ "role": m.role.as_str(), "content": content }))
+            }
+        })
+        .collect();
+    // Prompt caching: cache_control on the last content block of the latest
+    // message (not allowed on thinking blocks).
+    if let Some(last_block) = msg_json
+        .last_mut()
+        .and_then(|m| m.get_mut("content"))
+        .and_then(|c| c.as_array_mut())
+        .and_then(|a| a.last_mut())
+        .and_then(|b| b.as_object_mut())
+    {
+        let ty = last_block.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        if !matches!(ty, "thinking" | "redacted_thinking") {
+            last_block.insert("cache_control".into(), json!({ "type": "ephemeral" }));
+        }
+    }
+
+    let mut body = json!({
+        "model": model,
+        "max_tokens": max_out,
+        "stream": true,
+        "system": [{ "type": "text", "text": system, "cache_control": { "type": "ephemeral" } }],
+        "messages": msg_json,
+    });
+    if thinking > 0 {
+        body["thinking"] = json!({ "type": "enabled", "budget_tokens": thinking });
+    }
+    if !tool_defs.is_empty() {
+        body["tools"] = Value::Array(tool_defs.to_vec());
+    }
+    body
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn stream(
     cfg: &ProviderConfig,
     model: &str,
     system: &str,
     messages: &[Message],
     tools: &[ToolDef],
+    max_tokens: u32,
+    thinking_budget: u32,
     tx: &Sender<StreamEvent>,
 ) -> Result<(), String> {
     let base = if cfg.base_url.trim().is_empty() {
@@ -33,38 +154,74 @@ pub async fn stream(
     };
     let url = format!("{base}/v1/messages");
 
-    let body = json!({
-        "model": model,
-        "max_tokens": 8192,
-        "stream": true,
-        "system": system,
-        "tools": tools.iter().map(|t| json!({
-            "name": t.name,
-            "description": t.description,
-            "input_schema": t.parameters,
-        })).collect::<Vec<_>>(),
-        "messages": messages.iter().map(|m| json!({
-            "role": m.role.as_str(),
-            "content": m.blocks.iter().map(block_to_json).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
-    });
+    // Explicit setting wins; 0 = auto (16384 output tokens, clamped to what
+    // the model actually allows — older Claude models cap at 8192/4096).
+    let limit = model_max_out(model);
+    let mut max_out = if max_tokens == 0 {
+        16_384.min(limit)
+    } else {
+        max_tokens.clamp(1_024, limit.max(1_024))
+    };
+    let mut thinking = fit_thinking(thinking_budget, max_out);
+
+    let mut tool_defs: Vec<Value> = tools
+        .iter()
+        .map(|t| {
+            json!({
+                "name": t.name,
+                "description": t.description,
+                "input_schema": t.parameters,
+            })
+        })
+        .collect();
+    if let Some(last) = tool_defs.last_mut().and_then(|v| v.as_object_mut()) {
+        last.insert("cache_control".into(), json!({ "type": "ephemeral" }));
+    }
 
     let client = http_client()?;
-    let resp = client
-        .post(url)
-        .header("x-api-key", &cfg.api_key)
-        .header("anthropic-version", "2023-06-01")
-        .header("content-type", "application/json")
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("request failed: {e}"))?;
-
-    if !resp.status().is_success() {
+    let mut attempts = 0u32;
+    let resp = loop {
+        let body = build_body(model, max_out, thinking, system, &tool_defs, messages);
+        let resp = client
+            .post(&url)
+            .header("x-api-key", &cfg.api_key)
+            .header("anthropic-version", "2023-06-01")
+            .header("content-type", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("request failed: {e}"))?;
+        if resp.status().is_success() {
+            break resp;
+        }
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
+        if attempts < 2 {
+            let lower = text.to_ascii_lowercase();
+            // Some models reject max_tokens above their per-model limit:
+            // lower to the hinted value (or halve) and retry once or twice.
+            if lower.contains("max_tokens") || lower.contains("output tokens") {
+                let hint = parse_max_tokens_hint(&text);
+                let next = match hint {
+                    Some(n) if n >= 256 && n < max_out => n,
+                    _ => (max_out / 2).max(1_024),
+                };
+                if next < max_out {
+                    max_out = next.max(256);
+                    thinking = fit_thinking(thinking, max_out);
+                    attempts += 1;
+                    continue;
+                }
+            }
+            // Model doesn't support extended thinking: disable and retry.
+            if thinking > 0 && lower.contains("thinking") {
+                thinking = 0;
+                attempts += 1;
+                continue;
+            }
+        }
         return Err(format!("Anthropic API error {status}: {}", truncate_chars(&text, 500)));
-    }
+    };
 
     let mut stream = resp.bytes_stream();
     let mut sse = SseBuffer::new();
@@ -112,6 +269,22 @@ pub async fn stream(
                             let frag = delta["partial_json"].as_str().unwrap_or_default().to_string();
                             if !frag.is_empty() {
                                 tx.send(StreamEvent::ToolUseDelta { index: idx, json_fragment: frag })
+                                    .await
+                                    .map_err(|e| e.to_string())?;
+                            }
+                        }
+                        Some("thinking_delta") => {
+                            let t = delta["thinking"].as_str().unwrap_or_default().to_string();
+                            if !t.is_empty() {
+                                tx.send(StreamEvent::ReasoningDelta(t))
+                                    .await
+                                    .map_err(|e| e.to_string())?;
+                            }
+                        }
+                        Some("signature_delta") => {
+                            let sig = delta["signature"].as_str().unwrap_or_default().to_string();
+                            if !sig.is_empty() {
+                                tx.send(StreamEvent::ThinkingSignatureDelta(sig))
                                     .await
                                     .map_err(|e| e.to_string())?;
                             }

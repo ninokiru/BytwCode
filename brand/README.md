@@ -5,13 +5,13 @@
 
 ## Logo
 
-**Biểu tượng:** chữ **B** của Bytw — nét tròn mềm, gradient emerald trên nền vuông bo
-tròn tối (squircle), kèm **tia sáng** 4 cánh góc trên phải (ký ức của "Lumina" = ánh sáng,
-và tuyên ngôn AI của Bytw). Vẽ 100% vector path — không font, không asset ngoài.
+**Biểu tượng:** khối lục giác cách điệu nét đen — nét gấp khúc tạo chữ **B** trên hình lục
+giác, miệng mở bên phải và một ô vuông điểm nhấn ở góc dưới phải.
 
-- Nguồn vector: `brand/logo.svg` · dùng lại cho mọi sản phẩm Bytw (đổi màu accent theo sản phẩm)
-- Bản raster: `brand/logo.png` (1024×1024)
-- Bộ icon app: sinh tự động bằng `npx tauri icon brand/logo.png` → `src-tauri/icons/`
+- Bản gốc: `brand/logo.png` (1024×1024, nền kem `#F7F8F3`, nét mực `#121212`)
+- Mark cho UI (nền trong suốt, đen/trắng theo theme) + favicon — sinh bằng `node scripts/logo.mjs`:
+  `src/assets/bytw-mark.png` · `src/assets/bytw-mark-light.png` · `public/bytw.png`
+- Bộ icon app (Windows, macOS, iOS, Android): `npx tauri icon brand/logo.png` → `src-tauri/icons/`
 - Wordmark: chữ `bytw` lowercase, đậm, system sans — chỉ dùng kèm mark, không xoay/xd
 
 ## Bảng màu
@@ -30,8 +30,8 @@ và tuyên ngôn AI của Bytw). Vẽ 100% vector path — không font, không a
 | Lỗi | Signal Red | `#E02E2A` |
 | Chờ / chạy | Amber | `#B45309` |
 
-Quy tắc: emerald chỉ dùng cho điểm nhấn (brand mark, link, nút chính, trạng thái
-thành công) — không tô diện rộng.
+Quy tắc: emerald chỉ dùng cho điểm nhấn UI (link, nút chính, trạng thái thành công) —
+không tô diện rộng. Mark logo dùng mực đen trên nền kem (bản đảo trắng cho dark theme).
 
 ## Typography
 
@@ -46,10 +46,10 @@ thành công) — không tô diện rộng.
 
 ## Cập nhật logo sau này
 
-Sửa `brand/logo.svg` → chạy:
+Thay `brand/logo.png` (1024×1024) → chạy:
 
 ```bash
-node -e "require('sharp')('brand/logo.svg').resize(1024,1024).png().toFile('brand/logo.png')"
-npx tauri icon brand/logo.png
+node scripts/logo.mjs          # mark UI (đen/trắng) + favicon
+npx tauri icon brand/logo.png  # bộ icon app
 git commit -am "brand: update logo" && git tag v0.x.y && git push --tags
 ```

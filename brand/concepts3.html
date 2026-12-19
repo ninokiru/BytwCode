@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Bytw — Logo concepts v3</title>
+<style>
+  :root { --bg:#0d0f16; --card:#141826; --border:#262c3f; --text:#e8ecf4; --muted:#8f97ab; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:'Segoe UI',system-ui,sans-serif; padding:36px 40px 48px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--muted); margin:0 0 28px; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(400px,1fr)); gap:22px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:22px; }
+  .row { display:flex; align-items:center; gap:18px; }
+  .meta { flex:1; }
+  .key { font-weight:700; font-size:12px; letter-spacing:1.5px; text-transform:uppercase; }
+  .name { font-size:19px; font-weight:700; margin:4px 0 6px; }
+  .desc { color:var(--muted); font-size:13px; line-height:1.55; margin:0; }
+  .pal { display:flex; gap:6px; margin-top:10px; }
+  .pal i { width:22px; height:10px; border-radius:4px; display:block; }
+  .foot { margin-top:26px; color:var(--muted); font-size:13px; }
+  .foot b { color:#7dd3fc; }
+</style>
+</head>
+<body>
+<h1>Bytw — đợt 3: có chi tiết, có hồn</h1>
+<p class="sub">4 hướng thiết kế "tay": mascot · emblem · isometric · vintage compass. Mỗi mẫu một palette khác nhau — chọn mẫu + chọn màu.</p>
+
+<div class="grid">
+
+<!-- 1. ROBO-FOX MASCOT -->
+<div class="card">
+  <div class="row">
+    <svg width="210" height="210" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="m1-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d2f78"/><stop offset="1" stop-color="#171034"/></linearGradient>
+        <radialGradient id="m1-glow" cx="0.5" cy="0.42" r="0.75"><stop offset="0" stop-color="#8b5cf6" stop-opacity="0.35"/><stop offset="0.7" stop-color="#8b5cf6" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#m1-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#m1-glow)"/>
+      <!-- ears behind head -->
+      <path d="M 330 330 L 380 128 L 500 318 Z" fill="#464f7d"/>
+      <path d="M 694 330 L 644 128 L 524 318 Z" fill="#464f7d"/>
+      <path d="M 358 300 L 386 182 L 452 296 Z" fill="#2c3357"/>
+      <path d="M 666 300 L 638 182 L 572 296 Z" fill="#2c3357"/>
+      <!-- antenna -->
+      <path d="M 512 250 L 512 172" stroke="#a5b0ff" stroke-width="14" stroke-linecap="round"/>
+      <circle cx="512" cy="150" r="20" fill="#7ef0ff"/>
+      <circle cx="512" cy="150" r="34" fill="#7ef0ff" opacity="0.22"/>
+      <!-- head -->
+      <path d="M 512 240 C 640 240 745 315 762 445 C 776 552 735 660 630 712 C 585 733 440 733 394 712 C 289 660 248 552 262 445 C 279 315 384 240 512 240 Z" fill="#464f7d"/>
+      <!-- cheek fluff -->
+      <path d="M 262 520 L 208 580 L 292 596 Z" fill="#464f7d"/>
+      <path d="M 762 520 L 816 580 L 732 596 Z" fill="#464f7d"/>
+      <!-- forehead seam -->
+      <path d="M 396 336 Q 512 302 628 336" fill="none" stroke="#2c3357" stroke-width="9" stroke-linecap="round" opacity="0.9"/>
+      <!-- visor -->
+      <rect x="336" y="448" width="352" height="128" rx="58" fill="#10142a"/>
+      <circle cx="436" cy="512" r="46" fill="#7ef0ff" opacity="0.22"/>
+      <circle cx="588" cy="512" r="46" fill="#7ef0ff" opacity="0.22"/>
+      <circle cx="436" cy="512" r="27" fill="#7ef0ff"/>
+      <circle cx="588" cy="512" r="27" fill="#7ef0ff"/>
+      <!-- nose + chin vents + screws -->
+      <path d="M 492 606 L 532 606 L 512 632 Z" fill="#2c3357"/>
+      <rect x="468" y="658" width="18" height="30" rx="8" fill="#2c3357"/>
+      <rect x="503" y="658" width="18" height="30" rx="8" fill="#2c3357"/>
+      <rect x="538" y="658" width="18" height="30" rx="8" fill="#2c3357"/>
+      <circle cx="318" cy="614" r="12" fill="#2c3357"/>
+      <circle cx="706" cy="614" r="12" fill="#2c3357"/>
+      <!-- sparkles -->
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(196 178) scale(0.2)" fill="#c9b8ff" opacity="0.85"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(842 210) scale(0.14)" fill="#c9b8ff" opacity="0.7"/>
+      <circle cx="176" cy="740" r="9" fill="#c9b8ff" opacity="0.6"/>
+      <circle cx="856" cy="700" r="7" fill="#c9b8ff" opacity="0.55"/>
+    </svg>
+    <div class="meta">
+      <div class="key" style="color:#a78bfa">01</div>
+      <div class="name">Robo-fox</div>
+      <p class="desc">Mascot fox-robot: tai, visor, ăng-ten, ốc vít, đường rãnh — nhân vật riêng của Bytw, không ai trùng. Mascot là thứ logo "người thiết kế" hay làm nhất.</p>
+      <div class="pal"><i style="background:#8b5cf6"></i><i style="background:#464f7d"></i><i style="background:#7ef0ff"></i><i style="background:#171034"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- 2. NIGHT BADGE -->
+<div class="card">
+  <div class="row">
+    <svg width="210" height="210" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="m2-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101a3a"/><stop offset="1" stop-color="#070b1c"/></linearGradient>
+        <linearGradient id="m2-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5d38a"/><stop offset="1" stop-color="#d99a4e"/></linearGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#m2-bg)"/>
+      <!-- bezel ticks -->
+      <circle cx="512" cy="512" r="452" fill="none" stroke="#e8d9a8" stroke-width="16" stroke-dasharray="5 113.6" opacity="0.55"/>
+      <circle cx="512" cy="512" r="412" fill="none" stroke="#e8d9a8" stroke-width="7" opacity="0.8"/>
+      <circle cx="512" cy="512" r="382" fill="none" stroke="#e8d9a8" stroke-width="2.5" opacity="0.45"/>
+      <!-- orbit + planet -->
+      <ellipse cx="512" cy="512" rx="238" ry="96" fill="none" stroke="#e8d9a8" stroke-width="12" transform="rotate(-24 512 512)" opacity="0.9"/>
+      <circle cx="512" cy="512" r="64" fill="url(#m2-gold)"/>
+      <circle cx="512" cy="512" r="88" fill="none" stroke="#f5d38a" stroke-width="3" opacity="0.5"/>
+      <circle cx="473" cy="424" r="17" fill="#f5d38a"/>
+      <!-- stars -->
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(322 316) scale(0.5)" fill="#f2e3b3"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(712 306) scale(0.34)" fill="#f2e3b3"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(672 678) scale(0.26)" fill="#f2e3b3" opacity="0.9"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(356 672) scale(0.2)" fill="#f2e3b3" opacity="0.75"/>
+      <circle cx="270" cy="480" r="6" fill="#f2e3b3" opacity="0.7"/>
+      <circle cx="760" cy="520" r="5" fill="#f2e3b3" opacity="0.6"/>
+    </svg>
+    <div class="meta">
+      <div class="key" style="color:#f5d38a">02</div>
+      <div class="name">Night Orbit Badge</div>
+      <p class="desc">Emblem thiên văn: vành khắc vạch, quỹ đạo, hành tinh, 4 ngôi sao — chi tiết dày, cảm giác "được khắc thủ công". Navy + vàng đồng sang trọng.</p>
+      <div class="pal"><i style="background:#101a3a"></i><i style="background:#f5d38a"></i><i style="background:#d99a4e"></i><i style="background:#f2e3b3"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- 3. ISO BLOCKS -->
+<div class="card">
+  <div class="row">
+    <svg width="210" height="210" viewBox="0 0 1024 1024">
+      <rect width="1024" height="1024" rx="232" fill="#f3f5fc"/>
+      <rect x="4" y="4" width="1016" height="1016" rx="228" fill="none" stroke="#dfe4f2" stroke-width="8"/>
+      <!-- cube 2 (top right) -->
+      <path d="M 712 246 L 794 287 L 712 328 L 630 287 Z" fill="#9db9ff"/>
+      <path d="M 630 287 L 712 328 L 712 428 L 630 387 Z" fill="#3355bb"/>
+      <path d="M 712 328 L 794 287 L 794 387 L 712 428 Z" fill="#4a74e8"/>
+      <path d="M 753 368 L 765 362 L 765 374 L 753 380 Z" fill="#cfe0ff"/>
+      <!-- cube 3 (bottom left) -->
+      <path d="M 322 514 L 392 549 L 322 584 L 252 549 Z" fill="#9db9ff"/>
+      <path d="M 252 549 L 322 584 L 322 664 L 252 629 Z" fill="#3355bb"/>
+      <path d="M 322 584 L 392 549 L 392 629 L 322 664 Z" fill="#4a74e8"/>
+      <path d="M 357 614 L 369 608 L 369 620 L 357 626 Z" fill="#cfe0ff"/>
+      <!-- cube 1 (main) -->
+      <path d="M 512 300 L 652 370 L 512 440 L 372 370 Z" fill="#9db9ff"/>
+      <path d="M 372 370 L 512 440 L 512 600 L 372 530 Z" fill="#3355bb"/>
+      <path d="M 512 440 L 652 370 L 652 530 L 512 600 Z" fill="#4a74e8"/>
+      <path d="M 512 300 L 652 370" stroke="#dbe6ff" stroke-width="7" stroke-linecap="round"/>
+      <path d="M 512 300 L 372 370" stroke="#dbe6ff" stroke-width="7" stroke-linecap="round"/>
+      <path d="M 582 470 L 594 464 L 594 476 L 582 482 Z" fill="#cfe0ff"/>
+      <path d="M 582 512 L 594 506 L 594 518 L 582 524 Z" fill="#cfe0ff"/>
+      <path d="M 618 452 L 630 446 L 630 458 L 618 464 Z" fill="#cfe0ff"/>
+      <path d="M 618 494 L 630 488 L 630 500 L 618 506 Z" fill="#cfe0ff"/>
+      <!-- accents -->
+      <path d="M 200 300 H 232 M 216 284 V 316" stroke="#93a5d8" stroke-width="9" stroke-linecap="round"/>
+      <path d="M 806 560 H 830 M 818 548 V 572" stroke="#93a5d8" stroke-width="8" stroke-linecap="round"/>
+      <circle cx="248" cy="740" r="9" fill="#93a5d8"/>
+      <circle cx="790" cy="212" r="7" fill="#93a5d8"/>
+    </svg>
+    <div class="meta">
+      <div class="key" style="color:#60a5fa">03</div>
+      <div class="name">Iso Blocks</div>
+      <p class="desc">Khối isometric xếp tầng có cửa sổ, viền sáng, star sprinkles — kể chuyện "xây dựng sản phẩm". Nền sáng tươi mới, hợp dev-tool thân thiện.</p>
+      <div class="pal"><i style="background:#9db9ff"></i><i style="background:#4a74e8"></i><i style="background:#3355bb"></i><i style="background:#f3f5fc"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- 4. COMPASS -->
+<div class="card">
+  <div class="row">
+    <svg width="210" height="210" viewBox="0 0 1024 1024">
+      <rect width="1024" height="1024" rx="232" fill="#f5efe2"/>
+      <rect x="4" y="4" width="1016" height="1016" rx="228" fill="none" stroke="#e0d5bd" stroke-width="8"/>
+      <circle cx="512" cy="512" r="408" fill="none" stroke="#1e2a4a" stroke-width="9" opacity="0.9"/>
+      <circle cx="512" cy="512" r="366" fill="none" stroke="#1e2a4a" stroke-width="18" stroke-dasharray="4 91.9" opacity="0.45"/>
+      <circle cx="512" cy="512" r="300" fill="none" stroke="#1e2a4a" stroke-width="5" opacity="0.35"/>
+      <!-- long points -->
+      <g fill="#1e2a4a">
+        <path d="M 512 168 L 566 458 L 512 512 L 458 458 Z"/>
+        <path d="M 512 168 L 566 458 L 512 512 L 458 458 Z" transform="rotate(90 512 512)"/>
+        <path d="M 512 168 L 566 458 L 512 512 L 458 458 Z" transform="rotate(180 512 512)"/>
+        <path d="M 512 168 L 566 458 L 512 512 L 458 458 Z" transform="rotate(270 512 512)"/>
+      </g>
+      <!-- short diagonal points -->
+      <g fill="#e2604c">
+        <path d="M 738 286 L 554 554 L 512 512 L 470 470 Z"/>
+        <path d="M 738 286 L 554 554 L 512 512 L 470 470 Z" transform="rotate(90 512 512)"/>
+        <path d="M 738 286 L 554 554 L 512 512 L 470 470 Z" transform="rotate(180 512 512)"/>
+        <path d="M 738 286 L 554 554 L 512 512 L 470 470 Z" transform="rotate(270 512 512)"/>
+      </g>
+      <circle cx="512" cy="512" r="34" fill="#f5efe2" stroke="#1e2a4a" stroke-width="10"/>
+      <circle cx="512" cy="512" r="9" fill="#e2604c"/>
+      <circle cx="512" cy="140" r="8" fill="#e2604c"/>
+      <circle cx="884" cy="512" r="8" fill="#e2604c"/>
+      <circle cx="512" cy="884" r="8" fill="#e2604c"/>
+      <circle cx="140" cy="512" r="8" fill="#e2604c"/>
+    </svg>
+    <div class="meta">
+      <div class="key" style="color:#e2604c">04</div>
+      <div class="name">Compass Rose</div>
+      <p class="desc">Kim chỉ nam phong cách bản đồ cổ: giấy kem, mực navy, điểm đỏ san hô — "Bytw dẫn đường" cho browser/tools. Kiểu này cực khó bị bảo là AI-generic.</p>
+      <div class="pal"><i style="background:#f5efe2"></i><i style="background:#1e2a4a"></i><i style="background:#e2604c"></i><i style="background:#e0d5bd"></i></div>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<p class="foot">Chọn <b>01–04</b> + có thể đổi palette tùy thích. Chốt xong: tớ tinh chỉnh nét, sinh full icon kit, re-tag <b>v0.0.1</b>. Mascot (01) còn làm được sticker/emote cho Discord của cậu 😉</p>
+</body>
+</html>

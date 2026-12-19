@@ -1,7 +1,11 @@
-use crate::models::{Block, Message, PermDecision, PendingPermission, ProviderConfig, Role};
+use crate::agents;
+use crate::models::{
+    Block, Message, PermDecision, PendingPermission, ProviderConfig, Role, TodoItem,
+};
 use crate::providers::StreamEvent;
 use crate::{providers, store, tools};
-use serde_json::json;
+use futures_util::future::join_all;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -10,30 +14,127 @@ use tauri::{AppHandle, Emitter};
 
 use crate::AppState;
 
-fn emit(app: &AppHandle, event: &str, payload: serde_json::Value) {
+fn emit(app: &AppHandle, event: &str, payload: Value) {
     let _ = app.emit(event, payload);
 }
 
-fn system_prompt(cwd: &str) -> String {
+fn system_prompt(cwd: &str, agent: &agents::AgentDef) -> String {
+    let can_edit = agent.tools.contains(&"edit");
+    let can_delegate = agent.tools.contains(&"task");
+    let can_todo = agent.tools.contains(&"todo_write");
+    let can_fetch = agent.tools.contains(&"fetch");
+
+    let mut rules = String::new();
+    rules.push_str(
+        "- Use the read/glob/grep/list tools to inspect the codebase before answering questions about it.\n",
+    );
+    rules.push_str(
+        "- Tool results are capped and older history is trimmed to fit the context window: keep reads targeted (grep first, list to orient in a directory, read with offset/limit for large files) instead of dumping whole trees or whole files.\n",
+    );
+    if can_edit {
+        rules.push_str(
+            "- Prefer edit over write for existing files; read a file before editing it. Use multi_edit to apply several replacements (possibly across files) in one call — it writes nothing if any edit fails.\n",
+        );
+        rules.push_str("- Keep changes minimal and focused; do not rewrite unrelated code.\n");
+    }
+    if can_fetch {
+        rules.push_str(
+            "- Use fetch to read an http(s) URL (docs, changelogs, API references) when you need current external information; it returns plain text.\n",
+        );
+    }
+    if can_todo {
+        rules.push_str(
+            "- For any multi-step task, keep a short task list with todo_write: one item in_progress at a time, mark items completed as soon as they are done. Skip it for single trivial steps.\n",
+        );
+    }
+    rules.push_str("- Keep responses concise and concrete. Show short code snippets when useful.\n");
+    if can_edit {
+        rules.push_str("- After making changes, briefly summarize what you did.\n");
+    }
+    if can_delegate {
+        rules.push_str(
+            "- Use the task tool to delegate broad, independent research to subagents so the main conversation stays small: hunting for where something lives across many files, scanning the codebase for a pattern, or a multi-step investigation. `subagent_type: \"explore\"` is a fast read-only searcher; `\"general\"` is a multi-step worker (it can edit or run commands only for tools the user already granted this session).\n\
+             - Each subagent starts with fresh context and cannot see this conversation: put the goal, all paths/context and the exact questions in its `prompt`. Send several `task` calls in one message when the work is independent — they run in parallel. Don't delegate a single quick lookup, and don't redo work you already delegated.\n",
+        );
+    }
+
     format!(
         "You are BytwCode, an AI coding agent running inside a desktop app on the user's machine.\n\
-        Working directory: {cwd}\n\
-        OS: Windows.\n\n\
-        Rules:\n\
-        - Use the read/glob/grep tools to inspect the codebase before answering questions about it.\n\
-        - Prefer edit over write for existing files; read a file before editing it.\n\
-        - Keep responses concise and concrete. Show short code snippets when useful.\n\
-        - After making changes, briefly summarize what you did."
+Working directory: {cwd}\n\
+OS: Windows.\n\n\
+Current agent: {agent_name}\n\
+{role}\n\n\
+Rules:\n{rules}",
+        agent_name = agent.name,
+        role = agent.role_prompt,
     )
 }
 
-fn perm_summary(tool: &str, input: &serde_json::Value) -> String {
+/// Appends project-level rules (`AGENTS.md`, `.bytwcode/rules.md`, config
+/// `rules`) and states the auto-check command when configured.
+fn with_project_rules(mut base: String, cwd: &str) -> String {
+    let rules = crate::project::rules_for(cwd);
+    if !rules.is_empty() {
+        base.push_str("\n\nProject rules (from the repository — follow them):\n");
+        base.push_str(&rules);
+    }
+    if let Some(cmd) = crate::project::check_command(cwd) {
+        base.push_str(&format!(
+            "\n\nAfter each file edit the app automatically runs this project check command and appends its output to your last tool result:\n```\n{cmd}\n```\nFix any failures it reports before finishing."
+        ));
+    }
+    base
+}
+
+fn perm_summary(tool: &str, input: &Value) -> String {
     let get = |k: &str| input.get(k).and_then(|v| v.as_str()).unwrap_or("");
     match tool {
         "write" => format!("Create/overwrite file: {}", get("path")),
         "edit" => format!("Edit file: {}", get("path")),
+        "multi_edit" => {
+            let n = input
+                .get("edits")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len())
+                .unwrap_or(0);
+            format!("Apply {n} edit(s) in one batch")
+        }
         "bash" => tools::truncate_chars(get("command"), 120),
         other => format!("Run tool: {other}"),
+    }
+}
+
+/// One-line summary of a tool call, used for the live subagent progress feed.
+fn progress_summary(tool: &str, input: &Value) -> String {
+    let get = |k: &str| input.get(k).and_then(|v| v.as_str()).unwrap_or("");
+    match tool {
+        "read" | "write" | "edit" => get("path").to_string(),
+        "glob" => get("pattern").to_string(),
+        "grep" => {
+            let include = get("include");
+            if include.is_empty() {
+                get("pattern").to_string()
+            } else {
+                format!("{} ({})", get("pattern"), include)
+            }
+        }
+        "list" => {
+            let p = get("path");
+            if p.is_empty() { ".".to_string() } else { p.to_string() }
+        }
+        "fetch" => tools::truncate_chars(get("url"), 100),
+        "web_search" => tools::truncate_chars(get("query"), 100),
+        "multi_edit" => format!(
+            "{} edit(s)",
+            input.get("edits").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0)
+        ),
+        "todo_write" => format!(
+            "{} item(s)",
+            input.get("todos").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0)
+        ),
+        "bash" => tools::truncate_chars(get("command"), 80),
+        "task" => get("description").to_string(),
+        other => other.to_string(),
     }
 }
 
@@ -46,16 +147,683 @@ fn fresh_grants(app: &AppHandle, session_id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+// ── Context-window management ────────────────────────────────────────────────
+// No tokenizer ships with the app, so sizes are estimated at ~4 chars/token.
+// The goal is preventing "context length exceeded" errors on long agent loops
+// with large-context models: drop the oldest turns until the history fits the
+// configured window, and if a single huge tool result still doesn't fit,
+// compact tool outputs before giving up.
+
+fn estimate_tokens(s: &str) -> usize {
+    // No tokenizer ships with the app. ASCII averages ~4 chars/token;
+    // Vietnamese/CJK/emoji and other non-ASCII text is closer to 1.5.
+    let mut ascii = 0usize;
+    let mut other = 0usize;
+    for c in s.chars() {
+        if c.is_ascii() {
+            ascii += 1;
+        } else {
+            other += 1;
+        }
+    }
+    ((ascii + 3) / 4 + (other * 2 + 2) / 3).max(1)
+}
+
+fn message_tokens(m: &Message) -> usize {
+    let mut n = 4usize;
+    for b in &m.blocks {
+        n += match b {
+            Block::Text { text } => estimate_tokens(text),
+            Block::Thinking { thinking, signature } => {
+                estimate_tokens(thinking) + estimate_tokens(signature)
+            }
+            Block::ToolUse { name, input, .. } => {
+                estimate_tokens(name) + estimate_tokens(&input.to_string())
+            }
+            Block::ToolResult { content, .. } => estimate_tokens(content),
+            // Vision input is charged per image, not per base64 byte.
+            Block::Image { .. } => 1_600,
+        };
+    }
+    n
+}
+
+/// Token budget for conversation history, after reserving room for the reply
+/// and the system prompt.
+fn context_budget(context_limit: u32, max_tokens: u32, system: &str) -> usize {
+    let limit = (context_limit as usize).max(4_000);
+    // Providers use their own default output cap when max_tokens is 0.
+    let reserve = if max_tokens == 0 {
+        16_384
+    } else {
+        (max_tokens as usize).max(1_024)
+    };
+    let system_tokens = estimate_tokens(system);
+    limit.saturating_sub(reserve + system_tokens + 256).max(1_000)
+}
+
+/// A message that can legally start a request: a plain user turn (not an
+/// assistant turn and not an orphaned tool_result user turn).
+fn is_valid_start(m: &Message) -> bool {
+    m.role == Role::User
+        && !m.blocks.is_empty()
+        && !m.blocks.iter().any(|b| matches!(b, Block::ToolResult { .. }))
+}
+
+/// Returns a copy of `messages` that fits `budget` estimated tokens, dropping
+/// the oldest turns first. Always starts on a valid user turn so both the
+/// Anthropic and OpenAI message formats stay valid.
+fn fit_history(messages: &[Message], budget: usize) -> Vec<Message> {
+    if messages.is_empty() {
+        return Vec::new();
+    }
+    let costs: Vec<usize> = messages.iter().map(message_tokens).collect();
+    let starts: Vec<usize> = (0..messages.len())
+        .filter(|&i| is_valid_start(&messages[i]))
+        .collect();
+    let Some(&last_start) = starts.last() else {
+        return messages.to_vec();
+    };
+    // Walk from the newest valid boundary backwards until the tail fits.
+    let mut chosen = last_start;
+    for &s in starts.iter().rev() {
+        chosen = s;
+        let tail: usize = costs[s..].iter().sum();
+        if tail <= budget {
+            break;
+        }
+    }
+    let kept = &messages[chosen..];
+    let total: usize = costs[chosen..].iter().sum();
+    if total <= budget {
+        return kept.to_vec();
+    }
+    // Still too big (e.g. one giant tool result) — shrink tool_result payloads.
+    compact_tool_results(kept, budget)
+}
+
+/// Caps oversized tool_result contents (oldest messages first, all at once)
+/// until the estimated size fits. Keeps head + tail of each payload.
+fn compact_tool_results(messages: &[Message], budget: usize) -> Vec<Message> {
+    let mut cap = 8_000usize;
+    loop {
+        let mut out: Vec<Message> = Vec::with_capacity(messages.len());
+        for m in messages {
+            let blocks: Vec<Block> = m
+                .blocks
+                .iter()
+                .map(|b| match b {
+                    Block::ToolResult { tool_use_id, content, is_error }
+                        if content.chars().count() > cap =>
+                    {
+                        let chars: Vec<char> = content.chars().collect();
+                        let head_n = cap * 2 / 3;
+                        let tail_n = cap / 4;
+                        let head: String = chars[..head_n].iter().collect();
+                        let tail: String = chars[chars.len() - tail_n..].iter().collect();
+                        let omitted = chars.len().saturating_sub(head_n + tail_n);
+                        Block::ToolResult {
+                            tool_use_id: tool_use_id.clone(),
+                            content: format!(
+                                "{head}\n… [{omitted} chars omitted to fit the context window]\n{tail}"
+                            ),
+                            is_error: *is_error,
+                        }
+                    }
+                    other => other.clone(),
+                })
+                .collect();
+            out.push(Message { id: m.id.clone(), role: m.role, blocks });
+        }
+        let total: usize = out.iter().map(message_tokens).sum();
+        if total <= budget || cap <= 400 {
+            return out;
+        }
+        cap /= 2;
+    }
+}
+
+struct StreamOutcome {
+    text: String,
+    /// Accumulated reasoning/thinking text for this step.
+    thinking: String,
+    /// Anthropic thinking signature (non-empty only when extended thinking was on).
+    signature: String,
+    tool_calls: Vec<(String, String, Value)>,
+    error: Option<String>,
+    cancelled: bool,
+}
+
+/// Streams one model step and assembles its text + tool calls.
+///
+/// Shared by the main agent (tokens -> `agent://token`) and subagents
+/// (streamed text -> `agent://task-progress` with the task tool id) so both
+/// paths get the same interruption/error handling.
+#[allow(clippy::too_many_arguments)]
+async fn stream_step(
+    app: &AppHandle,
+    event: &str,
+    base: Value,
+    cfg: ProviderConfig,
+    model: String,
+    system: String,
+    messages: Vec<Message>,
+    defs: Vec<tools::ToolDef>,
+    max_tokens: u32,
+    context_limit: u32,
+    thinking_budget: u32,
+    cancel: &Arc<AtomicBool>,
+) -> StreamOutcome {
+    // Trim older history so the request fits the configured context window,
+    // and tell the model when earlier turns were dropped.
+    let budget = context_budget(context_limit, max_tokens, &system);
+    let fit = fit_history(&messages, budget);
+    let dropped = messages.len().saturating_sub(fit.len());
+    let system = if dropped > 0 && !messages.is_empty() {
+        format!(
+            "{system}\n\n[Note: {dropped} earlier message(s) were trimmed to fit the context window. Do not assume their contents; re-read files if you need them.]"
+        )
+    } else {
+        system
+    };
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<StreamEvent>(128);
+    tauri::async_runtime::spawn(async move {
+        providers::stream_chat(
+            cfg,
+            model,
+            system,
+            fit,
+            defs,
+            max_tokens,
+            thinking_budget,
+            tx,
+        )
+        .await;
+    });
+
+    let mut text = String::new();
+    let mut thinking = String::new();
+    let mut signature = String::new();
+    let mut order: Vec<usize> = Vec::new();
+    let mut acc: HashMap<usize, (String, String, String)> = HashMap::new();
+    let mut stream_err: Option<String> = None;
+    let mut was_cancelled = false;
+
+    loop {
+        let wake = tokio::select! {
+            maybe = rx.recv() => Some(maybe),
+            _ = tokio::time::sleep(Duration::from_millis(250)) => None,
+        };
+        if cancel.load(Ordering::Relaxed) {
+            was_cancelled = true;
+            break;
+        }
+        let Some(maybe) = wake else { continue };
+        let Some(ev) = maybe else { break };
+
+        match ev {
+            StreamEvent::TextDelta(delta) => {
+                text.push_str(&delta);
+                let mut payload = base.clone();
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.insert("delta".to_string(), Value::String(delta));
+                }
+                emit(app, event, payload);
+            }
+            StreamEvent::ReasoningDelta(delta) => {
+                thinking.push_str(&delta);
+                // Always routed to `agent://reasoning` (the subagent base also
+                // carries `id`, which the UI uses to keep it out of the main
+                // stream).
+                let mut payload = base.clone();
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.insert("delta".to_string(), Value::String(delta));
+                }
+                emit(app, "agent://reasoning", payload);
+            }
+            StreamEvent::ThinkingSignatureDelta(sig) => {
+                signature.push_str(&sig);
+            }
+            StreamEvent::ToolUseStart { index, id, name } => {
+                if !acc.contains_key(&index) {
+                    order.push(index);
+                }
+                let entry = acc.entry(index).or_default();
+                entry.0 = id;
+                entry.1 = name;
+            }
+            StreamEvent::ToolUseDelta { index, json_fragment } => {
+                if !acc.contains_key(&index) {
+                    order.push(index);
+                }
+                acc.entry(index).or_default().2.push_str(&json_fragment);
+            }
+            StreamEvent::ToolUseEnd { .. } => {}
+            StreamEvent::Done => break,
+            StreamEvent::Error(msg) => {
+                stream_err = Some(msg);
+                break;
+            }
+        }
+    }
+
+    let mut tool_calls: Vec<(String, String, Value)> = Vec::new();
+    for idx in &order {
+        let Some((id, name, args)) = acc.get(idx) else { continue };
+        if name.is_empty() {
+            continue;
+        }
+        let input: Value = if args.trim().is_empty() {
+            Value::Object(serde_json::Map::new())
+        } else {
+            serde_json::from_str(args).unwrap_or(Value::Null)
+        };
+        tool_calls.push((id.clone(), name.clone(), input));
+    }
+
+    StreamOutcome {
+        text,
+        thinking,
+        signature,
+        tool_calls,
+        error: stream_err,
+        cancelled: was_cancelled,
+    }
+}
+
+async fn request_permission(
+    app: &AppHandle,
+    state: &Arc<AppState>,
+    sid: &str,
+    tname: &str,
+    tinput: &Value,
+) -> bool {
+    emit(app, "agent://status", json!({ "session": sid, "state": "waiting_permission" }));
+    let pid = uuid::Uuid::new_v4().to_string();
+    let (ptx, prx) = tokio::sync::oneshot::channel::<PermDecision>();
+    state.pending.lock().unwrap().insert(
+        pid.clone(),
+        PendingPermission { tx: ptx, session_id: sid.to_string(), tool: tname.to_string() },
+    );
+    emit(
+        app,
+        "agent://permission-request",
+        json!({
+            "id": pid, "session": sid, "tool": tname,
+            "input": tinput, "summary": perm_summary(tname, tinput),
+        }),
+    );
+
+    let decision = tokio::select! {
+        d = prx => d.unwrap_or(PermDecision { approve: false, always: false }),
+        _ = tokio::time::sleep(Duration::from_secs(900)) => PermDecision { approve: false, always: false },
+    };
+    // Clean up after a timeout (a normal reply already removed the entry).
+    state.pending.lock().unwrap().remove(&pid);
+    emit(app, "agent://status", json!({ "session": sid, "state": "running" }));
+    decision.approve
+}
+
+/// Everything a tool call needs to run. Cloned into concurrent tool futures.
+#[derive(Clone)]
+struct ExecCtx {
+    app: AppHandle,
+    state: Arc<AppState>,
+    sid: String,
+    cwd: String,
+    cfg: ProviderConfig,
+    model: String,
+    cancel: Arc<AtomicBool>,
+    is_subagent: bool,
+    allowed: &'static [&'static str],
+    max_tokens: u32,
+    context_limit: u32,
+    /// Snapshot of Settings taken at turn start (MCP servers, search key, per-agent models).
+    settings: crate::models::Settings,
+}
+
+async fn exec_tool(
+    ctx: &ExecCtx,
+    tid: &str,
+    tname: &str,
+    tinput: &Value,
+) -> Result<String, String> {
+    let is_mcp = tname.starts_with("mcp__");
+    let allowed = ctx.allowed.iter().any(|a| *a == tname)
+        || (is_mcp && !ctx.settings.mcp_servers.is_empty());
+    if !allowed {
+        return Err(format!(
+            "'{tname}' is not available in this agent mode. Available tools: {}.",
+            ctx.allowed.join(", ")
+        ));
+    }
+    if tname == "todo_write" {
+        return write_todos(ctx, tinput).await;
+    }
+    if tname == "task" {
+        return run_task(ctx, tid, tinput).await;
+    }
+    if is_mcp {
+        return crate::mcp::call_tool(&ctx.settings.mcp_servers, tname, tinput).await;
+    }
+    if tname == "web_search" {
+        let key = ctx.settings.search_api_key.trim();
+        if key.is_empty() {
+            return Err("web_search needs a Brave Search API key in Settings.".to_string());
+        }
+        return tools::net::web_search(tinput, key)
+            .await
+            .map(|s| tools::cap_output(&s));
+    }
+    if ctx.is_subagent && tools::is_gated(tname) {
+        // Subagents never raise permission prompts (that would race with the
+        // main agent's UI dialog) — gated tools work only if already granted.
+        let granted = fresh_grants(&ctx.app, &ctx.sid)
+            .iter()
+            .any(|g| g.as_str() == tname);
+        if !granted {
+            return Err(format!(
+                "Tool '{tname}' is not available to subagents in this session: the user has not granted it. Report what needs to be done in your final answer so the main agent can ask the user to approve '{tname}'."
+            ));
+        }
+    }
+    tools::execute(tname, tinput, &ctx.cwd).await
+}
+
+/// `todo_write` is session state, not a filesystem action: persist the list on
+/// the session, notify the UI and echo a checklist back to the model.
+async fn write_todos(ctx: &ExecCtx, input: &Value) -> Result<String, String> {
+    let arr = input
+        .get("todos")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "missing parameter: todos (array of {content, status, priority?})".to_string())?;
+    let mut todos: Vec<TodoItem> = Vec::new();
+    for (i, item) in arr.iter().enumerate() {
+        let content = item
+            .get("content")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if content.is_empty() {
+            return Err(format!("todos[{i}].content is empty"));
+        }
+        let status = match item.get("status").and_then(|v| v.as_str()).unwrap_or("pending") {
+            "in_progress" | "in-progress" | "active" => "in_progress",
+            "completed" | "complete" | "done" => "completed",
+            _ => "pending",
+        }
+        .to_string();
+        let priority = match item.get("priority").and_then(|v| v.as_str()).unwrap_or("medium") {
+            "high" => "high",
+            "low" => "low",
+            _ => "medium",
+        }
+        .to_string();
+        todos.push(TodoItem { content, status, priority });
+    }
+    let in_progress = todos.iter().filter(|t| t.status == "in_progress").count();
+    if in_progress > 1 {
+        return Err(format!(
+            "Only one todo item may be in_progress at a time (got {in_progress}). Mark the finished one completed first."
+        ));
+    }
+    let mut session = store::load_session(&ctx.app, &ctx.sid)?
+        .ok_or_else(|| "session not found".to_string())?;
+    session.todos = todos.clone();
+    session.updated_at = crate::models::now_rfc3339();
+    store::save_session(&ctx.app, &session)?;
+    emit(&ctx.app, "agent://todos", json!({ "session": ctx.sid, "todos": todos }));
+
+    let completed = todos.iter().filter(|t| t.status == "completed").count();
+    let mut out = format!("Todo list saved ({completed}/{} completed):\n", todos.len());
+    for (i, t) in todos.iter().enumerate() {
+        let mark = match t.status.as_str() {
+            "completed" => "x",
+            "in_progress" => "~",
+            _ => " ",
+        };
+        out.push_str(&format!(
+            "{}. [{}] {} ({}, {})\n",
+            i + 1,
+            mark,
+            t.content,
+            t.status,
+            t.priority
+        ));
+    }
+    if todos.is_empty() {
+        out.push_str("(list cleared)\n");
+    }
+    Ok(out)
+}
+
+/// Runs a subagent (`task` tool) in its own fresh message context and returns
+/// its final report to the parent agent.
+async fn run_task(parent: &ExecCtx, task_id: &str, input: &Value) -> Result<String, String> {
+    if parent.is_subagent {
+        return Err("Subagents cannot launch other subagents.".to_string());
+    }
+    let description = tools::req_str(input, "description")?;
+    let prompt = tools::req_str(input, "prompt")?;
+    let sub_name = input
+        .get("subagent_type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("general");
+    let Some(sub) = agents::subagent(sub_name) else {
+        return Err(format!(
+            "Unknown subagent_type '{sub_name}'. Available: {}",
+            agents::subagent_names().join(", ")
+        ));
+    };
+
+    let system = format!(
+        "You are BytwCode, an AI coding agent running inside a desktop app on the user's machine.\n\
+Working directory: {cwd}\n\
+OS: Windows.\n\n\
+{sub_role}\n\n\
+You are running as the '{sub_name}' subagent, launched by the main agent for: {description}\n\
+- You cannot see the parent conversation and cannot ask the user questions.\n\
+- Work only on the delegated task; do not start unrelated work.\n\
+- You have these tools: {sub_tools}.\n\
+- Finish with a concise final report: what you found or changed, exact paths (with line numbers where relevant), and anything the main agent still needs to do.",
+        cwd = parent.cwd,
+        sub_role = sub.role_prompt,
+        sub_tools = sub.tools.join(", "),
+    );
+    let system = with_project_rules(system, &parent.cwd);
+
+    // Per-agent model override (Settings → agent_models): "provider||model".
+    // Falls back to the parent's provider/model when unset or unresolved.
+    let mut sub_cfg = parent.cfg.clone();
+    let mut sub_model = parent.model.clone();
+    if let Some(ov) = parent.settings.agent_models.get(sub.name) {
+        if let Some((prov, mdl)) = ov.split_once("||") {
+            let prov = prov.trim();
+            let mdl = mdl.trim();
+            if !mdl.is_empty() {
+                if !prov.is_empty() {
+                    if let Some(p) = parent.settings.providers.iter().find(|p| p.name == prov) {
+                        sub_cfg = p.clone();
+                    }
+                }
+                sub_model = mdl.to_string();
+            }
+        }
+    }
+
+    let mut defs = tools::definitions_for(sub.name);
+    if !parent.settings.search_api_key.trim().is_empty() && sub.tools.contains(&"web_search") {
+        defs.push(tools::web_search_def());
+    }
+    let task_ctx = ExecCtx {
+        app: parent.app.clone(),
+        state: parent.state.clone(),
+        sid: parent.sid.clone(),
+        cwd: parent.cwd.clone(),
+        cfg: sub_cfg.clone(),
+        model: sub_model.clone(),
+        cancel: parent.cancel.clone(),
+        is_subagent: true,
+        allowed: sub.tools,
+        max_tokens: parent.max_tokens,
+        context_limit: parent.context_limit,
+        settings: parent.settings.clone(),
+    };
+
+    let progress_base = json!({ "session": parent.sid, "id": task_id });
+    let mut messages: Vec<Message> = vec![Message::new(Role::User, vec![Block::text(prompt)])];
+    const MAX_STEPS: usize = 24;
+
+    for _step in 0..MAX_STEPS {
+        if parent.cancel.load(Ordering::Relaxed) {
+            return Err("Subagent cancelled.".to_string());
+        }
+
+        let outcome = stream_step(
+            &parent.app,
+            "agent://task-progress",
+            progress_base.clone(),
+            sub_cfg.clone(),
+            sub_model.clone(),
+            system.clone(),
+            messages.clone(),
+            defs.clone(),
+            parent.max_tokens,
+            parent.context_limit,
+            parent.thinking_budget,
+            &parent.cancel,
+        )
+        .await;
+
+        if outcome.cancelled {
+            return Err("Subagent cancelled.".to_string());
+        }
+        if let Some(e) = outcome.error {
+            return Err(format!("Subagent error: {e}"));
+        }
+
+        let text = outcome.text.trim().to_string();
+        let has_tools = !outcome.tool_calls.is_empty();
+        let mut blocks: Vec<Block> = Vec::new();
+        // Anthropic extended thinking must be echoed back with its signature
+        // on tool-use continuations; without a signature it is not stored.
+        if !outcome.signature.is_empty() && !outcome.thinking.is_empty() {
+            blocks.push(Block::Thinking {
+                thinking: outcome.thinking.clone(),
+                signature: outcome.signature.clone(),
+            });
+        }
+        if !text.is_empty() {
+            blocks.push(Block::text(text.clone()));
+        }
+        for (id, name, tin) in &outcome.tool_calls {
+            blocks.push(Block::ToolUse { id: id.clone(), name: name.clone(), input: tin.clone() });
+        }
+        if blocks.is_empty() {
+            return Ok("Subagent returned no output.".to_string());
+        }
+        messages.push(Message::new(Role::Assistant, blocks));
+
+        if !has_tools {
+            return Ok(if text.is_empty() {
+                "Subagent finished without a report.".to_string()
+            } else {
+                text
+            });
+        }
+
+        // Execute the subagent's own tool calls (no permission prompts here —
+        // gated tools only work when the session already granted them).
+        let mut results: Vec<Block> = Vec::new();
+        let mut i = 0usize;
+        while i < outcome.tool_calls.len() {
+            if parent.cancel.load(Ordering::Relaxed) {
+                return Err("Subagent cancelled.".to_string());
+            }
+            let (tid, tname, tinput) = outcome.tool_calls[i].clone();
+
+            let mut note = progress_base.clone();
+            if let Some(obj) = note.as_object_mut() {
+                obj.insert(
+                    "delta".to_string(),
+                    Value::String(format!(
+                        "\n· {tname} {}\n",
+                        progress_summary(&tname, &tinput)
+                    )),
+                );
+            }
+            emit(&parent.app, "agent://task-progress", note);
+
+            if tools::is_gated(&tname) {
+                let output = exec_tool(&task_ctx, &tid, &tname, &tinput).await;
+                let is_error = output.is_err();
+                let content = match output {
+                    Ok(s) => s,
+                    Err(e) => e,
+                };
+                results.push(Block::ToolResult { tool_use_id: tid, content, is_error });
+                i += 1;
+                continue;
+            }
+
+            let start = i;
+            while i < outcome.tool_calls.len() && !tools::is_gated(&outcome.tool_calls[i].1) {
+                i += 1;
+            }
+            let futs = (start..i).map(|k| {
+                let ctx = task_ctx.clone();
+                let (tid, tname, tinput) = outcome.tool_calls[k].clone();
+                async move {
+                    let output = exec_tool(&ctx, &tid, &tname, &tinput).await;
+                    let is_error = output.is_err();
+                    let content = match output {
+                        Ok(s) => s,
+                        Err(e) => e,
+                    };
+                    (tid, content, is_error)
+                }
+            });
+            let batch: Vec<(String, String, bool)> = join_all(futs).await;
+            for (tid, content, is_error) in batch {
+                results.push(Block::ToolResult { tool_use_id: tid, content, is_error });
+            }
+        }
+        messages.push(Message::new(Role::User, results));
+    }
+
+    Err(format!(
+        "Subagent '{sub_name}' did not finish within {MAX_STEPS} steps. Delegate a narrower task or continue the remaining work yourself."
+    ))
+}
+
 pub async fn run_turn(
     app: AppHandle,
     state: Arc<AppState>,
     session_id: String,
     cfg: ProviderConfig,
     model: String,
+    agent: String,
     cancel: Arc<AtomicBool>,
 ) {
     let sid = session_id.clone();
     emit(&app, "agent://status", json!({ "session": sid, "state": "running" }));
+
+    // Generation + context limits from Settings (0 max_tokens = provider auto).
+    let settings = store::load_settings(&app).unwrap_or_default();
+    let max_tokens = settings.max_tokens;
+    let context_limit = settings.context_limit;
+    let thinking_budget = settings.thinking_budget;
+
+    let agent_def = agents::primary(&agent);
+    let mut defs = tools::definitions_for(agent_def.name);
+    // `web_search` is only exposed when a Brave Search API key is configured.
+    if !settings.search_api_key.trim().is_empty() && agent_def.tools.contains(&"web_search") {
+        defs.push(tools::web_search_def());
+    }
+    // MCP tools from every configured server (`mcp__<server>__<tool>`).
+    defs.extend(crate::mcp::tool_defs(&settings.mcp_servers).await);
 
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -70,70 +838,36 @@ pub async fn run_turn(
             return;
         };
         let cwd = session.cwd.clone();
-        let system = system_prompt(&cwd);
-        let defs = tools::definitions();
+        let system = with_project_rules(system_prompt(&cwd, agent_def), &cwd);
 
         // 2. Stream from provider
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<StreamEvent>(128);
-        let cfg2 = cfg.clone();
-        let model2 = model.clone();
-        let sys2 = system.clone();
-        let msgs = session.messages.clone();
-        let defs2 = defs;
-        tauri::async_runtime::spawn(async move {
-            providers::stream_chat(cfg2, model2, sys2, msgs, defs2, tx).await;
-        });
+        let outcome = stream_step(
+            &app,
+            "agent://token",
+            json!({ "session": sid }),
+            cfg.clone(),
+            model.clone(),
+            system,
+            session.messages.clone(),
+            defs.clone(),
+            max_tokens,
+            context_limit,
+            thinking_budget,
+            &cancel,
+        )
+        .await;
 
-        // 3. Consume stream, assemble blocks
-        let mut text = String::new();
-        let mut order: Vec<usize> = Vec::new();
-        let mut acc: HashMap<usize, (String, String, String)> = HashMap::new();
-        let mut stream_err: Option<String> = None;
-        let mut was_cancelled = false;
-
-        while let Some(ev) = rx.recv().await {
-            if cancel.load(Ordering::Relaxed) {
-                was_cancelled = true;
-                break;
-            }
-            match ev {
-                StreamEvent::TextDelta(delta) => {
-                    text.push_str(&delta);
-                    emit(&app, "agent://token", json!({ "session": sid, "delta": delta }));
-                }
-                StreamEvent::ToolUseStart { index, id, name } => {
-                    if !acc.contains_key(&index) {
-                        order.push(index);
-                    }
-                    let entry = acc.entry(index).or_default();
-                    entry.0 = id;
-                    entry.1 = name;
-                }
-                StreamEvent::ToolUseDelta { index, json_fragment } => {
-                    if !acc.contains_key(&index) {
-                        order.push(index);
-                    }
-                    acc.entry(index).or_default().2.push_str(&json_fragment);
-                }
-                StreamEvent::ToolUseEnd { .. } => {}
-                StreamEvent::Done => break,
-                StreamEvent::Error(msg) => {
-                    stream_err = Some(msg);
-                    break;
-                }
-            }
-        }
-
-        // 4. Handle interruption / errors (persist partial text so nothing is lost)
-        if was_cancelled || stream_err.is_some() {
-            if !text.trim().is_empty() {
-                let partial = Message::new(Role::Assistant, vec![Block::text(text.trim().to_string())]);
+        // 3. Handle interruption / errors (persist partial text so nothing is lost)
+        if outcome.cancelled || outcome.error.is_some() {
+            let partial_text = outcome.text.trim().to_string();
+            if !partial_text.is_empty() {
+                let partial = Message::new(Role::Assistant, vec![Block::text(partial_text)]);
                 session.messages.push(partial.clone());
                 session.updated_at = crate::models::now_rfc3339();
                 let _ = store::save_session(&app, &session);
                 emit(&app, "agent://message-complete", json!({ "session": sid, "message": partial }));
             }
-            if let Some(msg) = stream_err {
+            if let Some(msg) = outcome.error {
                 emit(&app, "agent://error", json!({ "session": sid, "message": msg }));
                 emit(&app, "agent://status", json!({ "session": sid, "state": "error" }));
             } else {
@@ -142,22 +876,26 @@ pub async fn run_turn(
             return;
         }
 
-        // 5. Assemble assistant message
+        // 4. Assemble assistant message
         let mut blocks: Vec<Block> = Vec::new();
-        if !text.trim().is_empty() {
-            blocks.push(Block::text(text.trim().to_string()));
+        // Keep Anthropic thinking blocks (with signature) so extended thinking
+        // survives tool-use continuations; other providers never get one.
+        if !outcome.signature.is_empty() && !outcome.thinking.is_empty() {
+            blocks.push(Block::Thinking {
+                thinking: outcome.thinking.clone(),
+                signature: outcome.signature.clone(),
+            });
         }
-        for idx in &order {
-            let (id, name, args) = &acc[idx];
-            if name.is_empty() {
-                continue;
-            }
-            let input: serde_json::Value = if args.trim().is_empty() {
-                serde_json::Value::Object(serde_json::Map::new())
-            } else {
-                serde_json::from_str(args).unwrap_or(serde_json::Value::Null)
-            };
-            blocks.push(Block::ToolUse { id: id.clone(), name: name.clone(), input });
+        let text = outcome.text.trim().to_string();
+        if !text.is_empty() {
+            blocks.push(Block::text(text));
+        }
+        for (id, name, input) in &outcome.tool_calls {
+            blocks.push(Block::ToolUse {
+                id: id.clone(),
+                name: name.clone(),
+                input: input.clone(),
+            });
         }
         if blocks.is_empty() {
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
@@ -174,75 +912,115 @@ pub async fn run_turn(
         }
         emit(&app, "agent://message-complete", json!({ "session": sid, "message": assistant }));
 
-        // 6. Execute tool calls
-        let tool_uses: Vec<(String, String, serde_json::Value)> = assistant
-            .blocks
-            .iter()
-            .filter_map(|b| match b {
-                Block::ToolUse { id, name, input } => Some((id.clone(), name.clone(), input.clone())),
-                _ => None,
-            })
-            .collect();
-
-        if tool_uses.is_empty() {
+        // 5. Execute tool calls
+        if outcome.tool_calls.is_empty() {
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
             return;
         }
 
+        let exec_ctx = ExecCtx {
+            app: app.clone(),
+            state: state.clone(),
+            sid: sid.clone(),
+            cwd: cwd.clone(),
+            cfg: cfg.clone(),
+            model: model.clone(),
+            cancel: cancel.clone(),
+            is_subagent: false,
+            allowed: agent_def.tools,
+            max_tokens,
+            context_limit,
+            settings: settings.clone(),
+        };
+
         let mut results: Vec<Block> = Vec::new();
         let mut answered: Vec<String> = Vec::new();
-        let tool_uses_all = tool_uses.clone();
+        let mut was_cancelled = false;
+        let mut edited = false;
+        let mut i = 0usize;
 
-        for (tid, tname, tinput) in tool_uses {
+        while i < outcome.tool_calls.len() {
             if cancel.load(Ordering::Relaxed) {
                 was_cancelled = true;
                 break;
             }
-            emit(&app, "agent://tool-start", json!({ "session": sid, "id": tid, "name": tname, "input": tinput }));
+            let (tid, tname, tinput) = outcome.tool_calls[i].clone();
 
-            // Permission gate
-            let mut approved = true;
-            if tools::is_gated(&tname) && !fresh_grants(&app, &sid).contains(&tname) {
-                emit(&app, "agent://status", json!({ "session": sid, "state": "waiting_permission" }));
-                let pid = uuid::Uuid::new_v4().to_string();
-                let (ptx, prx) = tokio::sync::oneshot::channel::<PermDecision>();
-                state.pending.lock().unwrap().insert(
-                    pid.clone(),
-                    PendingPermission { tx: ptx, session_id: sid.clone(), tool: tname.clone() },
+            if tools::is_gated(&tname) {
+                // Gated tools run one at a time behind an explicit approval.
+                emit(
+                    &app,
+                    "agent://tool-start",
+                    json!({ "session": sid, "id": tid, "name": tname, "input": tinput }),
                 );
-                emit(&app, "agent://permission-request", json!({
-                    "id": pid, "session": sid, "tool": tname,
-                    "input": tinput, "summary": perm_summary(&tname, &tinput),
-                }));
-
-                let decision = tokio::select! {
-                    d = prx => d.unwrap_or(PermDecision { approve: false, always: false }),
-                    _ = tokio::time::sleep(Duration::from_secs(900)) => PermDecision { approve: false, always: false },
+                let approved = if fresh_grants(&app, &sid).iter().any(|g| g == &tname) {
+                    true
+                } else {
+                    request_permission(&app, &state, &sid, &tname, &tinput).await
                 };
-                emit(&app, "agent://status", json!({ "session": sid, "state": "running" }));
-                if !decision.approve {
-                    approved = false;
+                let output = if approved {
+                    exec_tool(&exec_ctx, &tid, &tname, &tinput).await
+                } else {
+                    Err("User denied this action.".to_string())
+                };
+                let is_error = output.is_err();
+                let content = match output {
+                    Ok(s) => s,
+                    Err(e) => e,
+                };
+                if !is_error && matches!(tname.as_str(), "write" | "edit" | "multi_edit") {
+                    edited = true;
                 }
+                answered.push(tid.clone());
+                emit(
+                    &app,
+                    "agent://tool-end",
+                    json!({ "session": sid, "id": tid, "output": content, "is_error": is_error }),
+                );
+                results.push(Block::ToolResult { tool_use_id: tid, content, is_error });
+                i += 1;
+                continue;
             }
 
-            let output = if !approved {
-                Err("User denied this action.".to_string())
-            } else {
-                tools::execute(&tname, &tinput, &cwd).await
-            };
-            let is_error = output.is_err();
-            let content = match output {
-                Ok(s) => s,
-                Err(e) => e,
-            };
-            answered.push(tid.clone());
-            emit(&app, "agent://tool-end", json!({ "session": sid, "id": tid, "output": content, "is_error": is_error }));
-            results.push(Block::ToolResult { tool_use_id: tid, content, is_error });
+            // Contiguous non-gated calls (read/glob/grep/task) run concurrently;
+            // join_all keeps the results in the same order as the tool calls.
+            let start = i;
+            while i < outcome.tool_calls.len() && !tools::is_gated(&outcome.tool_calls[i].1) {
+                i += 1;
+            }
+            let futs = (start..i).map(|k| {
+                let ctx = exec_ctx.clone();
+                let (tid, tname, tinput) = outcome.tool_calls[k].clone();
+                async move {
+                    emit(
+                        &ctx.app,
+                        "agent://tool-start",
+                        json!({ "session": ctx.sid, "id": tid, "name": tname, "input": tinput }),
+                    );
+                    let output = exec_tool(&ctx, &tid, &tname, &tinput).await;
+                    let is_error = output.is_err();
+                    let content = match output {
+                        Ok(s) => s,
+                        Err(e) => e,
+                    };
+                    emit(
+                        &ctx.app,
+                        "agent://tool-end",
+                        json!({ "session": ctx.sid, "id": tid, "output": content, "is_error": is_error }),
+                    );
+                    (tid, content, is_error)
+                }
+            });
+            let batch: Vec<(String, String, bool)> = join_all(futs).await;
+            for (tid, content, is_error) in batch {
+                answered.push(tid.clone());
+                results.push(Block::ToolResult { tool_use_id: tid, content, is_error });
+            }
         }
 
         // Cancelled mid-tools: close remaining calls so the history stays API-valid
         if was_cancelled {
-            for (tid, _, _) in &tool_uses_all {
+            for (tid, _, _) in &outcome.tool_calls {
                 if !answered.contains(tid) {
                     results.push(Block::ToolResult {
                         tool_use_id: tid.clone(),
@@ -253,12 +1031,45 @@ pub async fn run_turn(
             }
         }
 
-        // 7. Feed tool results back as a user message
+        // Auto-check: after a successful file edit, run the project's
+        // configured check command and append its output to the last tool
+        // result so the model sees failures before it finishes.
+        if edited && !was_cancelled {
+            if let Some(cmd) = crate::project::check_command(&cwd) {
+                let check = tools::execute(
+                    "bash",
+                    &json!({ "command": cmd, "timeout_secs": 180 }),
+                    &cwd,
+                )
+                .await;
+                let body = match check {
+                    Ok(s) => s,
+                    Err(e) => format!("error: {e}"),
+                };
+                let note = format!(
+                    "\n\n[auto-check] Project check command ran after your edits: `{cmd}`\n{}\nIf it failed, fix the errors above before finishing.",
+                    tools::truncate_chars(&body, 8_000)
+                );
+                if let Some(Block::ToolResult { content, .. }) = results.last_mut() {
+                    content.push_str(&note);
+                }
+                emit(
+                    &app,
+                    "agent://status",
+                    json!({ "session": sid, "state": "running", "check": cmd }),
+                );
+            }
+        }
+
+        // 6. Feed tool results back as a user message. Reload from disk first
+        //    because tools like `todo_write` persisted session changes while
+        //    this loop held an older in-memory copy.
         if !results.is_empty() {
+            let mut fresh = store::load_session(&app, &sid).ok().flatten().unwrap_or(session);
             let results_msg = Message::new(Role::User, results);
-            session.messages.push(results_msg.clone());
-            session.updated_at = crate::models::now_rfc3339();
-            let _ = store::save_session(&app, &session);
+            fresh.messages.push(results_msg.clone());
+            fresh.updated_at = crate::models::now_rfc3339();
+            let _ = store::save_session(&app, &fresh);
             emit(&app, "agent://message-complete", json!({ "session": sid, "message": results_msg }));
         }
 

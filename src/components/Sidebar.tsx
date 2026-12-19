@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useStore, useT } from "../store";
-import bytwMark from "../assets/bytw.svg";
+import { Mark } from "./Mark";
 
 export function Sidebar() {
   const t = useT();
@@ -19,7 +19,7 @@ export function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <img src={bytwMark} alt="Bytw" className="brand-mark" />
+        <Mark className="brand-mark" />
         BytwCode
       </div>
       <button className="new-chat" onClick={() => void newSession()}>

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Bytw — Logo concepts v2</title>
+<style>
+  :root { --bg:#0b0e14; --card:#12161f; --border:#232a36; --text:#e6ebf2; --muted:#8a94a6; --accent:#3fd0a4; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:'Segoe UI',system-ui,sans-serif; padding:36px 40px 48px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--muted); margin:0 0 28px; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(380px,1fr)); gap:22px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:22px; }
+  .row { display:flex; align-items:center; gap:18px; }
+  .meta { flex:1; }
+  .key { color:var(--accent); font-weight:700; font-size:13px; letter-spacing:1.5px; text-transform:uppercase; }
+  .name { font-size:19px; font-weight:700; margin:4px 0 6px; }
+  .desc { color:var(--muted); font-size:13px; line-height:1.55; margin:0; }
+  .sizes { display:flex; align-items:flex-end; gap:14px; margin-top:18px; }
+  .sizes .lbl { color:var(--muted); font-size:11px; font-family:Consolas,monospace; margin-left:2px; }
+  .foot { margin-top:26px; color:var(--muted); font-size:13px; }
+  .foot b { color:var(--accent); }
+</style>
+</head>
+<body>
+<h1>Bytw — 5 phương án mới</h1>
+<p class="sub">Kiểu premium/abstract — bỏ hoàn toàn motif terminal &amp; chữ cái. Vector 100%, không dính bản quyền.</p>
+
+<div class="grid">
+
+<!-- A. AURORA ARC -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="a2-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="a2-fg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0d8a6c"/><stop offset="1" stop-color="#7df0c4"/></linearGradient>
+        <radialGradient id="a2-glow" cx="0.35" cy="0.3" r="1"><stop offset="0" stop-color="#10a37f" stop-opacity="0.3"/><stop offset="0.65" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#a2-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#a2-glow)"/>
+      <path d="M 262 622 A 280 280 0 0 1 764 402" fill="none" stroke="url(#a2-fg)" stroke-width="88" stroke-linecap="round"/>
+      <path d="M 316 712 A 252 252 0 0 1 726 512" fill="none" stroke="url(#a2-fg)" stroke-width="26" stroke-linecap="round" opacity="0.45"/>
+      <circle cx="764" cy="402" r="34" fill="#e8fff6"/>
+    </svg>
+    <div class="meta">
+      <div class="key">A</div>
+      <div class="name">Aurora Arc</div>
+      <p class="desc">Vành sáng "cực quang" quét qua nền tối — hiện đại, sang, đúng chất Lumina (ánh sáng). Kiểu Linear/Vercel.</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 262 622 A 280 280 0 0 1 764 402" fill="none" stroke="#2fbe8d" stroke-width="88" stroke-linecap="round"/><circle cx="764" cy="402" r="34" fill="#e8fff6"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 262 622 A 280 280 0 0 1 764 402" fill="none" stroke="#2fbe8d" stroke-width="88" stroke-linecap="round"/><circle cx="764" cy="402" r="34" fill="#e8fff6"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+<!-- B. PHOTON B -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="b2-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="b2-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade9e"/><stop offset="1" stop-color="#0d8a6c"/></linearGradient>
+        <radialGradient id="b2-glow" cx="0.3" cy="0.25" r="1.1"><stop offset="0" stop-color="#10a37f" stop-opacity="0.28"/><stop offset="0.65" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#b2-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#b2-glow)"/>
+      <path d="M 400 280 L 400 724" stroke="url(#b2-fg)" stroke-width="96" stroke-linecap="round"/>
+      <circle cx="560" cy="592" r="132" fill="none" stroke="url(#b2-fg)" stroke-width="96"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(560 592) scale(0.55)" fill="#e8fff6"/>
+    </svg>
+    <div class="meta">
+      <div class="key">B</div>
+      <div class="name">Photon b</div>
+      <p class="desc">Chữ "b" của bytw viết thường, khỏe khoắn — và bên trong vòng tròn là một tia sáng: "trong Bytw có ánh sáng". Nhận diện mạnh nhất.</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 400 280 L 400 724" stroke="#2fbe8d" stroke-width="96" stroke-linecap="round"/><circle cx="560" cy="592" r="132" fill="none" stroke="#2fbe8d" stroke-width="96"/><path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(560 592) scale(0.55)" fill="#e8fff6"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 400 280 L 400 724" stroke="#2fbe8d" stroke-width="96" stroke-linecap="round"/><circle cx="560" cy="592" r="132" fill="none" stroke="#2fbe8d" stroke-width="96"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+<!-- C. NODE HEX -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="c2-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="c2-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ade9e"/><stop offset="1" stop-color="#0d8a6c"/></linearGradient>
+        <radialGradient id="c2-glow" cx="0.3" cy="0.25" r="1.1"><stop offset="0" stop-color="#10a37f" stop-opacity="0.25"/><stop offset="0.65" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#c2-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#c2-glow)"/>
+      <path d="M 512 262 L 728 387 L 728 637 L 512 762 L 296 637 L 296 387 Z" fill="none" stroke="url(#c2-fg)" stroke-width="60" stroke-linejoin="round"/>
+      <path d="M 400 512 L 560 420 L 560 604 Z" fill="none" stroke="#e8fff6" stroke-width="26" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+      <circle cx="400" cy="512" r="40" fill="url(#c2-fg)"/>
+      <circle cx="560" cy="420" r="40" fill="url(#c2-fg)"/>
+      <circle cx="560" cy="604" r="40" fill="url(#c2-fg)"/>
+    </svg>
+    <div class="meta">
+      <div class="key">C</div>
+      <div class="name">Node Hex</div>
+      <p class="desc">Lục giác công nghệ + 3 node thần kinh nối nhau: ngôn ngữ AI/machine-learning rõ ràng, technical mạnh mẽ.</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 512 262 L 728 387 L 728 637 L 512 762 L 296 637 L 296 387 Z" fill="none" stroke="#2fbe8d" stroke-width="60" stroke-linejoin="round"/><circle cx="400" cy="512" r="40" fill="#2fbe8d"/><circle cx="560" cy="420" r="40" fill="#2fbe8d"/><circle cx="560" cy="604" r="40" fill="#2fbe8d"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 512 262 L 728 387 L 728 637 L 512 762 L 296 637 L 296 387 Z" fill="none" stroke="#2fbe8d" stroke-width="60" stroke-linejoin="round"/><circle cx="512" cy="512" r="60" fill="#2fbe8d"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+<!-- D. PORTAL -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="d2-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="d2-fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7df0c4"/><stop offset="1" stop-color="#0d8a6c"/></linearGradient>
+        <radialGradient id="d2-glow" cx="0.42" cy="0.4" r="0.9"><stop offset="0" stop-color="#10a37f" stop-opacity="0.35"/><stop offset="0.7" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#d2-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#d2-glow)"/>
+      <rect x="196" y="196" width="632" height="632" rx="150" fill="none" stroke="url(#d2-fg)" stroke-width="40" opacity="0.35"/>
+      <rect x="278" y="278" width="468" height="468" rx="112" fill="none" stroke="url(#d2-fg)" stroke-width="46" opacity="0.65"/>
+      <rect x="356" y="356" width="312" height="312" rx="80" fill="none" stroke="url(#d2-fg)" stroke-width="56"/>
+      <path d="M 0 -100 C 8 -40 40 -8 100 0 C 40 8 8 40 0 100 C -8 40 -40 8 -100 0 C -40 -8 -8 -40 0 -100 Z" transform="translate(512 512) scale(0.6)" fill="#e8fff6"/>
+    </svg>
+    <div class="meta">
+      <div class="key">D</div>
+      <div class="name">Portal</div>
+      <p class="desc">Ba khung vuông lồng nhau dần sâu vào lõi sáng: "đi vào thế giới agent" — sâu, huyền bí, rất đáng nhớ.</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><rect x="196" y="196" width="632" height="632" rx="150" fill="none" stroke="#2fbe8d" stroke-width="40" opacity="0.35"/><rect x="278" y="278" width="468" height="468" rx="112" fill="none" stroke="#2fbe8d" stroke-width="46" opacity="0.65"/><rect x="356" y="356" width="312" height="312" rx="80" fill="none" stroke="#2fbe8d" stroke-width="56"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><rect x="356" y="356" width="312" height="312" rx="80" fill="none" stroke="#2fbe8d" stroke-width="56"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+<!-- E. COMET -->
+<div class="card">
+  <div class="row">
+    <svg width="200" height="200" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="e2-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#111a28"/><stop offset="1" stop-color="#020409"/></linearGradient>
+        <linearGradient id="e2-fg" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7df0c4"/><stop offset="1" stop-color="#0d8a6c" stop-opacity="0.2"/></linearGradient>
+        <radialGradient id="e2-glow" cx="0.68" cy="0.34" r="0.9"><stop offset="0" stop-color="#10a37f" stop-opacity="0.35"/><stop offset="0.7" stop-color="#10a37f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="url(#e2-bg)"/>
+      <rect width="1024" height="1024" rx="232" fill="url(#e2-glow)"/>
+      <path d="M 300 724 L 660 364" stroke="url(#e2-fg)" stroke-width="76" stroke-linecap="round"/>
+      <path d="M 372 756 L 596 532" stroke="url(#e2-fg)" stroke-width="30" stroke-linecap="round" opacity="0.4"/>
+      <circle cx="676" cy="348" r="58" fill="#e8fff6"/>
+    </svg>
+    <div class="meta">
+      <div class="key">E</div>
+      <div class="name">Comet</div>
+      <p class="desc">Sao băng lao lên: tốc độ, năng lượng, "ship nhanh". Đầu sao sáng trắng — điểm nhấn nhận diện tức thì.</p>
+    </div>
+  </div>
+  <div class="sizes">
+    <svg width="44" height="44" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 300 724 L 660 364" stroke="#2fbe8d" stroke-width="76" stroke-linecap="round"/><circle cx="676" cy="348" r="58" fill="#e8fff6"/></svg>
+    <svg width="26" height="26" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#0b0f16"/><path d="M 300 724 L 660 364" stroke="#2fbe8d" stroke-width="76" stroke-linecap="round"/><circle cx="676" cy="348" r="58" fill="#e8fff6"/></svg>
+    <span class="lbl">44px · 26px</span>
+  </div>
+</div>
+
+</div>
+
+<p class="foot">Chọn <b>A–E</b>, hoặc bảo tớ ghép/đổi màu (xanh dương · tím · cam · hồng — 1 câu là xong). Chốt xong tớ mới re-tag v0.0.1 để bản Release đầu mang logo cuối cùng.</p>
+</body>
+</html>

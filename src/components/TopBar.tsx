@@ -6,6 +6,8 @@ export function TopBar() {
   const settings = useStore((s) => s.settings);
   const selectedModel = useStore((s) => s.selectedModel);
   const setSelectedModel = useStore((s) => s.setSelectedModel);
+  const selectedAgent = useStore((s) => s.selectedAgent);
+  const setSelectedAgent = useStore((s) => s.setSelectedAgent);
   const changeCwd = useStore((s) => s.changeCwd);
   const stop = useStore((s) => s.stop);
   const openSettings = useStore((s) => s.openSettings);
@@ -41,6 +43,20 @@ export function TopBar() {
             </button>
           </>
         )}
+        <select
+          className="agent-select"
+          title={t.agentMode}
+          value={selectedAgent}
+          disabled={busy}
+          onChange={(e) => setSelectedAgent(e.target.value)}
+        >
+          <option value="build" title={t.agentBuildDesc}>
+            {t.agentBuild}
+          </option>
+          <option value="plan" title={t.agentPlanDesc}>
+            {t.agentPlan}
+          </option>
+        </select>
         <select
           className="model-select"
           value={value}

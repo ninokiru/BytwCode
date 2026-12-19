@@ -9,6 +9,12 @@ use tokio::sync::mpsc::Sender;
 #[derive(Debug, Clone)]
 pub enum StreamEvent {
     TextDelta(String),
+    /// Model "thinking"/reasoning text (Anthropic thinking_delta, DeepSeek /
+    /// OpenRouter reasoning_content). Shown in the UI, never stored as answer.
+    ReasoningDelta(String),
+    /// Anthropic `signature_delta` for the current thinking block; needed to
+    /// pass the thinking block back on tool-use continuations.
+    ThinkingSignatureDelta(String),
     ToolUseStart { index: usize, id: String, name: String },
     ToolUseDelta { index: usize, json_fragment: String },
     ToolUseEnd { index: usize },
@@ -16,20 +22,43 @@ pub enum StreamEvent {
     Error(String),
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn stream_chat(
     cfg: ProviderConfig,
     model: String,
     system: String,
     messages: Vec<Message>,
     tools: Vec<ToolDef>,
+    max_tokens: u32,
+    thinking_budget: u32,
     tx: Sender<StreamEvent>,
 ) {
     let result = match cfg.kind {
         crate::models::ProviderKind::Anthropic => {
-            anthropic::stream(&cfg, &model, &system, &messages, &tools, &tx).await
+            anthropic::stream(
+                &cfg,
+                &model,
+                &system,
+                &messages,
+                &tools,
+                max_tokens,
+                thinking_budget,
+                &tx,
+            )
+            .await
         }
         crate::models::ProviderKind::Openai => {
-            openai::stream(&cfg, &model, &system, &messages, &tools, &tx).await
+            openai::stream(
+                &cfg,
+                &model,
+                &system,
+                &messages,
+                &tools,
+                max_tokens,
+                thinking_budget,
+                &tx,
+            )
+            .await
         }
     };
     if let Err(e) = result {

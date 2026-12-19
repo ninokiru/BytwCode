@@ -58,14 +58,16 @@ src-tauri/src/
 ├── main.rs / lib.rs      Tauri builder, state, đăng ký commands
 ├── models.rs             Session, Message, Block, ProviderConfig, Settings
 ├── store.rs              Đọc/ghi JSON trong appData (atomic write)
-├── agent.rs              AGENT LOOP — trái tim của app
+├── agents.rs             Agent profiles: primary (build, plan) + subagent (general, explore)
+├── agent.rs              AGENT LOOP — trái tim của app (+ task tool, subagent song song)
 ├── providers/
 │   ├── mod.rs            enum ProviderKind + dispatch, StreamEvent chung
 │   ├── anthropic.rs      Messages API + SSE (tool_use, input_json_delta…)
 │   └── openai.rs         OpenAI-compatible + SSE (dùng cho custom API)
 ├── tools/
 │   ├── mod.rs            Đăng ký tool, JSON schema, execute(), permission tier
-│   ├── fs.rs             read · write · edit · glob · grep
+│   ├── fs.rs             read (offset/limit) · write · edit · multi_edit · list · glob · grep
+│   ├── net.rs            fetch (GET http/https, HTML → text)
 │   └── bash.rs           bash (cmd/PS trên Windows, sh trên Unix)
 └── commands.rs           Các Tauri command expose ra UI
 ```
@@ -98,14 +100,26 @@ send_message(session, text)
          3. Emit event token/tool realtime → UI
          4. Gom blocks thành assistant message → lưu
          5. Không có tool_use? → STOP (turn xong)
-         6. Với mỗi tool_use:
-              a. Tier = gated? → phát PermissionRequest, CHỜ UI trả lời
-              b. Từ chối → ToolResult lỗi "User denied"
-              c. Chấp nhận → execute() → ToolResult (cap dung lượng output)
-         7. Append tool_results vào lịch sử → quay lại bước 1
+         6. Thực thi tool_use (theo agent profile đang chọn):
+              - Gated (write/edit/multi_edit/bash): chạy tuần tự, chờ UI duyệt
+              - Không gated (read/glob/grep/list/fetch/todo_write/task): gom thành batch,
+                chạy SONG SONG (join_all, kết quả giữ đúng thứ tự gọi)
+              - task: chạy subagent với context riêng (xem §10)
+              - todo_write: ghi session.todos, emit `agent://todos`, trả checklist
+         7. Reload session từ disk (todo_write có thể vừa ghi) → append tool_results → quay lại bước 1
 ```
 
-- **Huỷ turn:** mỗi turn có cờ cancel; check ở đầu vòng lặp và giữa lúc stream.
+- **Ngân sách context:** trước mỗi request, `fit_history()` cắt bớt lượt cũ nhất để
+  history vừa `Settings.context_limit` (trừ đi phần dành cho output + system prompt);
+  nếu vẫn quá (vd. 1 tool result khổng lồ) → `compact_tool_results()` cắt bớt payload
+  của tool_result (giữ đầu + cuối). History luôn bắt đầu bằng một lượt user hợp lệ.
+  Subagent dùng cùng ngân sách.
+
+- **Agent mode:** mỗi turn nhận `agent` (build | plan) → system prompt + danh sách
+  tool bị lọc theo `agents::AgentDef`. `plan` không có write/edit/bash nên không
+  thể sửa file kể cả khi model "bịa" tên tool (exec_tool chặn theo allowlist).
+- **Huỷ turn:** mỗi turn có cờ cancel; check ở đầu vòng lặp và giữa lúc stream
+  (`tokio::select!` với sleep 250ms nên cancel có tác dụng cả khi provider đang im).
 - **Lỗi provider:** emit event error, turn dừng, lịch sử giữ nguyên để retry.
 
 ### 4.3 Providers — "tất cả provider + custom API"
@@ -121,20 +135,39 @@ Cấu hình 1 provider = `{ name, kind, base_url, api_key, models[] }`.
 Custom API chỉ là `openai-compatible` với base_url riêng → zero code mới.
 
 Streaming: reqwest `bytes_stream` + parser SSE tự viết (~100 dòng), chuẩn hoá
-thành `StreamEvent { TextDelta | ToolUseStart | ToolUseDelta | ToolUseEnd | Done | Error }`.
+thành `StreamEvent { TextDelta | ReasoningDelta | ToolUseStart | ToolUseDelta | ToolUseEnd | Done | Error }`.
 
-### 4.4 Tools (v1) — 6 tool cốt lõi
+- **`max_tokens`:** từ `Settings.max_tokens` (0 = auto). Anthropic: mặc định 16384,
+  luôn gửi `max_tokens`. OpenAI-compatible: 0 → bỏ hẳn trường (server tự chọn);
+  >0 → họ model reasoning (`o1*`/`o3*`/`o4*`/`gpt-5*`) nhận `max_completion_tokens`,
+  còn lại nhận `max_tokens`.
+- **Anthropic prompt caching:** gắn `cache_control: {type:"ephemeral"}` cho system
+  block, tool cuối cùng và block cuối của message cuối (3/4 breakpoint) → các bước
+  agent-loop đọc lại history từ cache thay vì trả full input price/latency.
+- **Reasoning stream:** Anthropic `thinking_delta` và OpenAI-compatible
+  `reasoning_content` / `reasoning` (DeepSeek, Qwen, Kimi, OpenRouter) → event
+  `agent://reasoning`, hiện trong `<details class="reasoning">` ở bong bóng chat
+  (không lưu vào message).
+
+### 4.4 Tools — bộ tool đầy đủ
 
 | Tool | Tier | Mô tả |
 |---|---|---|
-| `read` | safe | Đọc file, đánh số dòng, cap 2000 dòng / 256KB |
+| `read` | safe | Đọc file, đánh số dòng; hỗ trợ `offset`/`limit` (1-based, mặc định 2000 dòng, tối đa 5000) để đọc file lớn theo trang; cap 256KB |
 | `glob` | safe | Tìm file theo pattern (`**/*.rs`), cap 200 kết quả, skip `.git`/`node_modules` |
-| `grep` | safe | Regex trong tree, trả `file:line:text`, cap 200 match |
+| `grep` | safe | Regex trong tree (hoặc trong `path`), trả `file:line:text`, lọc theo `include`, cap 200 match |
+| `list` | safe | Liệt kê thư mục (dir trước với `/`, rồi file), cap 400 entry |
+| `fetch` | safe | GET http(s) URL → text (HTML tách script/style/tag, giải entities); cap 1 MiB body |
+| `todo_write` | safe | Ghi `session.todos[]` (content, status, priority) — kế hoạch việc nhiều bước; tối đa 1 item `in_progress` |
 | `write` | **gated** | Ghi/tạo file |
-| `edit` | **gated** | Thay chuỗi exactly-once (old_string phải duy nhất) |
-| `bash` | **gated** | Chạy lệnh, timeout 120s, cap output, ẩn window trên Windows |
+| `edit` | **gated** | Thay chuỗi exactly-once (old_string phải duy nhất), `replace_all` khi cần |
+| `multi_edit` | **gated** | Nhiều edit trong 1 call — stage toàn bộ trong bộ nhớ, 1 edit lỗi thì **không file nào bị ghi** |
+| `bash` | **gated** | Chạy lệnh, timeout 120s (tối đa 600), cap output, ẩn window trên Windows |
+| `task` | safe | Giao việc cho subagent (`explore` read-only · `general` đa bước) — context riêng, xem §10 |
 
-Schema khai báo bằng JSON Schema (đúng chuẩn cả 2 loại API yêu cầu).
+Schema khai báo bằng JSON Schema (đúng chuẩn cả 2 loại API yêu cầu). Mỗi agent
+profile chỉ thấy các tool trong allowlist của nó (`tools::definitions_for`), và
+`exec_tool` ép lại allowlist lúc chạy.
 
 ### 4.5 Permissions
 
@@ -147,9 +180,9 @@ Schema khai báo bằng JSON Schema (đúng chuẩn cả 2 loại API yêu cầu
 
 ```
 appData/bytwcode/
-├── settings.json      providers (api_key), default model
+├── settings.json      providers (api_key), default model, max_tokens, context_limit
 └── sessions/
-    └── <id>.json      { id, title, cwd, created_at, messages[], grants[] }
+    └── <id>.json      { id, title, cwd, created_at, messages[], grants[], todos[] }
 ```
 
 Ghi atomic (tmp + rename). v2 migrate sang SQLite khi cần tìm kiếm/đa device.
@@ -157,12 +190,15 @@ Ghi atomic (tmp + rename). v2 migrate sang SQLite khi cần tìm kiếm/đa devi
 ## 5. Bridge — IPC contract
 
 **Commands (UI → Core):** `create_session(cwd)` · `list_sessions` · `get_session(id)`
-· `send_message(session_id, text)` · `cancel_turn(session_id)`
+· `send_message(session_id, text, provider?, model?, agent?)` · `cancel_turn(session_id)`
 · `respond_permission(id, decision)` · `get_settings` · `save_settings(s)`
-· `pick_folder` (dialog plugin)
+· `list_agents` · `pick_folder` (dialog plugin)
 
 **Events (Core → UI), prefix `agent://`:**
 `token {session, delta}` · `tool-start/{tool-end} {session, …}`
+· `task-progress {session, id, delta}` (text + hoạt động của subagent, `id` = tool_use id của `task`)
+· `reasoning {session, delta}` (reasoning stream của model chính; subagent gắn thêm `id` để UI bỏ qua)
+· `todos {session, todos[]}` (sau mỗi lần `todo_write`)
 · `message-complete {session, message}` · `status {session, state}`
 · `permission-request {…}` · `error {session, message}`
 
@@ -184,11 +220,12 @@ Máy dev không cần Rust. CI làm hết:
 
 | Workflow | Trigger | Việc |
 |---|---|---|
-| `ci.yml` | push / PR | `tsc + vite build` (frontend) · `cargo check` + `clippy -D warnings` (Rust, có cache) |
-| `release.yml` | tag `v*` hoặc tay | `tauri-action` build → **NSIS `.exe` + MSI** → đính kèm GitHub Release |
+| `ci.yml` | push / PR | `tsc + vite build` (frontend) · `cargo clippy --all-targets` (Rust, có cache) |
+| `release.yml` | tag `v*` hoặc tay | `tauri-action` build → **NSIS `.exe` + MSI** + `.sig` + `latest.json` → GitHub Release (draft) |
 
 - Windows-first (máy user là Windows). Matrix macOS/Linux thêm ở M4.
 - Code signing: để sau (chưa có cert) — SmartScreen sẽ cảnh báo, chấp nhận ở giai đoạn đầu.
+- Updater signing (khác code signing): bắt buộc — xem §10.1.
 
 ## 8. Bảo mật & giới hạn
 
@@ -199,5 +236,167 @@ Máy dev không cần Rust. CI làm hết:
 
 ## 9. Sau MVP (backlog có chủ đích)
 
-Diff viewer cho edit · MCP client · subagents (`@general`) · plugin system ·
-auto-update (tauri updater) · sync multi-device · SQLite · multi-platform builds · ký số.
+Diff viewer cho edit · ~~MCP client~~ (đã có §10.5) · ~~subagents (`@general`)~~ (đã có §10.2) ·
+plugin system · ~~auto-update (tauri updater)~~ (đã có §10.1) · sync multi-device ·
+SQLite · multi-platform builds · ký số · ~~nén lịch sử hội thoại dài~~ (trim cửa sổ +
+compact tool_result §4.2/§10.4 + tóm tắt bằng LLM `/compact` §10.5) ·
+retry provider có backoff (Anthropic retry 400 max_tokens/thinking đã có) ·
+~~`web_search` (cần API key riêng)~~ (đã có §10.5) · LSP/diagnostics.
+
+## 10. Cập nhật tự động, Agent mode & Subagent
+
+Nguồn tham khảo + quyết định: [docs/RESEARCH.md](RESEARCH.md).
+
+### 10.1 Auto-update (Tauri updater plugin)
+
+- **Plugin:** `tauri-plugin-updater` + `tauri-plugin-process` (Rust, `lib.rs`) và
+  `@tauri-apps/plugin-updater` + `@tauri-apps/plugin-process` (JS).
+- **Config** (`tauri.conf.json`): `bundle.createUpdaterArtifacts: true`,
+  `plugins.updater.{ pubkey, endpoints, windows.installMode: "passive" }`.
+  Capability: `updater:default`, `process:default`.
+- **Khoá ký:** sinh bằng `npx tauri signer generate -w %USERPROFILE%\.tauri\bytwcode.key --ci`.
+  - Public key (minisign) nằm thẳng trong `tauri.conf.json` (`pubkey`).
+  - Private key **không bao giờ** vào repo — lưu local `~/.tauri/bytwcode.key` và
+    GitHub secret `TAURI_SIGNING_PRIVATE_KEY` (workflow đọc qua env).
+  - Nếu sau này đặt mật khẩu cho key → thêm secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+- **Phát hành:** bump `version` trong `src-tauri/tauri.conf.json` (và `Cargo.toml` / `package.json`
+  cho khớp), push tag `v<version>`. `release.yml` build, ký `.sig`, tạo `latest.json`
+  (`uploadUpdaterJson: true`, `updaterJsonPreferNsis: true` vì NSIS hơn MSI cho passive mode).
+  Endpoint: `https://github.com/ninokiru/BytwCode/releases/latest/download/latest.json`.
+  **Lưu ý:** Release đang để `releaseDraft: true` — phải bấm *Publish* thì `/releases/latest`
+  mới thấy; app cũ sẽ chỉ thấy bản mới sau khi release được publish (không phải draft/prerelease).
+- **Luồng trong app** (`src/store.ts` → `UpdateUI.tsx`):
+  1. `init()` gọi `checkUpdate()` im lặng (chỉ khi `__TAURI_INTERNALS__` tồn tại — bản dev browser
+     nhận phase `unsupported`).
+  2. `check()` → có bản mới: `update = { phase: "available", version, currentVersion, notes, date }`
+     → hiện `UpdateBanner` phía trên chat + mục trong Settings.
+  3. `installUpdate()` → `update.downloadAndInstall(cb)`:
+     `Started` (contentLength) → `Progress` (chunkLength, cộng dồn %) → `Finished` → `phase: "ready"`.
+  4. `relaunch()` (`@tauri-apps/plugin-process`). Windows: installer passive được bật và app thoát;
+     macOS/Linux: relaunch để chạy bản mới.
+- **Kiểm tra chữ ký:** plugin từ chối gói cập nhật nếu chữ ký không khớp `pubkey` → an toàn
+  trước MITM/khoá sai.
+
+### 10.2 Agent profiles (`agents.rs`)
+
+| Agent | Mode | Tools | Vai trò |
+|---|---|---|---|
+| `build` | primary | read · glob · grep · list · fetch · web_search · todo_write · write · edit · multi_edit · bash · **task** | mặc định — đọc, sửa, chạy lệnh (có duyệt) |
+| `plan` | primary | read · glob · grep · list · fetch · web_search · todo_write · **task** | chỉ đọc — khảo sát và lập kế hoạch, không sửa file |
+| `general` | subagent | read · glob · grep · list · fetch · web_search · write · edit · multi_edit · bash (gated chỉ khi user đã grant) | worker đa bước cho `task` |
+| `explore` | subagent | read · glob · grep · list · fetch · web_search | tìm kiếm nhanh, read-only |
+
+- UI (`TopBar`) có picker `build | plan` (lưu `localStorage["bytw.agent"]`), disable khi agent đang chạy.
+- `send_message(..., agent?)` → `run_turn` nhận `agent` → `agents::primary()` (fallback `build`).
+- **Allowlist được ép ở runtime:** `exec_tool` từ chối tool không nằm trong `ctx.allowed` —
+  model "bịa" `write` trong mode `plan` cũng chỉ nhận lỗi tool, không ghi được file.
+- System prompt = base + `role_prompt` của agent + hướng dẫn dùng `task` (chỉ khi agent có tool `task`).
+
+### 10.3 Subagent & chạy song song
+
+- **Tool `task`:** `{ description, prompt, subagent_type: "explore" | "general" }`.
+- **`run_task`:** chạy vòng lặp riêng (tối đa 24 step) với:
+  - `messages` mới tinh — chỉ có `prompt` của parent (không thấy lịch sử chat).
+  - system prompt riêng của subagent + mô tả việc được giao.
+  - danh sách tool theo allowlist của subagent (không có `task` → không lồng nhau).
+  - **không hỏi quyền:** tool gated chỉ chạy nếu session đã có grant cho tool đó; nếu chưa →
+    trả lỗi hướng dẫn subagent báo lại để parent xin duyệt (tránh 2 modal permission đè nhau).
+  - Không ghi gì vào session messages của parent; chỉ trả báo cáo cuối cùng làm kết quả tool `task`.
+- **Progress realtime:** `agent://task-progress { session, id (= tool_use id của task), delta }` —
+  text subagent stream ra + dòng `· tool summary` mỗi lần gọi tool. UI cộng dồn vào
+  `StreamTool.progress`, hiện trong ToolCard khi card đang mở.
+- **Song song:** trong một assistant message, các tool **không gated** liền nhau (read/glob/grep/list/fetch/todo_write/task)
+  được gom thành batch và chạy đồng thời bằng `futures_util::future::join_all` (kết quả giữ đúng
+  thứ tự tool_use). Tool gated (`write/edit/multi_edit/bash`) vẫn chạy tuần tự sau permission gate.
+  → Nhiều `task` trong một message = nhiều subagent chạy song song thật.
+- **Huỷ turn:** `cancel` flag được check trong `stream_step` (có timeout 250ms) và vòng lặp subagent;
+  các tool_use chưa chạy được đóng bằng ToolResult `[turn cancelled by user]` để history hợp lệ.
+- **Giới hạn đã biết:** chưa có retry/backoff chung cho provider (thuộc backlog §9);
+  retry riêng cho Anthropic 400 `max_tokens`/`thinking` đã có ở §10.5. Subagent dùng model riêng
+  nếu khai báo `agent_models` (xem §10.5), mặc định dùng chung provider/model với parent.
+
+### 10.4 Tools mở rộng & hỗ trợ model lớn
+
+Thêm sau §10.1–10.3 (chi tiết tool ở §4.4, stream ở §4.3):
+
+- **Tool mới:** `list` (liệt kê thư mục), `fetch` (GET URL → text), `multi_edit`
+  (nhiều edit một call, all-or-nothing, gated), `todo_write` (task list lưu trong
+  `session.todos`, emit `agent://todos`, hiện thành `.todo-bar` phía trên chat).
+  `read` có thêm `offset`/`limit`; `grep` có thêm `path` để thu hẹp phạm vi.
+- **Settings mới** (`Settings { max_tokens, context_limit }`, sửa trong ⚙ Settings → "Sinh output & ngữ cảnh"):
+  - `max_tokens` (0 = auto): Anthropic mặc định 16384; OpenAI-compatible bỏ trống khi 0,
+    tự chọn `max_completion_tokens` cho họ `o1*/o3*/o4*/gpt-5*`, `max_tokens` cho còn lại.
+  - `context_limit` (mặc định 128000): `fit_history()` cắt lượt cũ nhất trước mỗi request;
+    `compact_tool_results()` cắt bớt tool_result quá lớn (giữ đầu + cuối) nếu vẫn vượt.
+- **Reasoning models:** stream `thinking_delta` (Anthropic) / `reasoning_content` /
+  `reasoning` (DeepSeek, Qwen, Kimi, OpenRouter) → `agent://reasoning` → `<details class="reasoning">`
+  trong bong bóng chat; không lưu vào message/history.
+- **Anthropic prompt caching:** `cache_control: ephemeral` trên system, tool cuối, block cuối
+  của message cuối → giảm chi phí/độ trễ cho agent loop nhiều bước.
+- **Todo đồng bộ:** `write_todos()` trong `agent.rs` lưu session rồi `run_turn` reload session
+  trước khi append tool_results để không ghi đè `todos` vừa cập nhật.
+- **UI:** `ToolCard` có icon + summary cho tool mới (`list 📁`, `fetch 🌐`, `multi_edit 🧩`,
+  `todo_write ✅`); `Chat` hiện `reasoning` + `.todo-bar`; `i18n` thêm key vi/en (cập nhật ở §10.5).
+
+### 10.5 Đợt 3 — MCP, compaction, rules/commands, vision, web_search
+
+- **Sửa lỗi provider/model (Anthropic):**
+  - `model_max_out()` kẹp `max_tokens` theo họ model ngay từ request đầu (claude-opus-4-1 → 32000;
+    claude-sonnet/opus/haiku-4 → 64000; claude-3-5/3-7 → 8192; claude-3/2/instant → 4096;
+    model lạ → 8192). Nếu vẫn bị 400 có `max_tokens`/`output tokens`: parse giới hạn từ message
+    (`parse_max_tokens_hint`) hoặc halve, tối đa 2 lần retry.
+  - **Extended thinking:** `Settings.thinking_budget` (0 = tắt). `fit_thinking()` kẹp
+    `1024 ≤ budget < max_tokens`; body thêm `"thinking": {"type":"enabled","budget_tokens":N}`.
+    400 có `thinking` → tự tắt và retry một lần.
+    `Block::Thinking { thinking, signature }` (mới) lưu reasoning + `signature_delta`; chỉ gửi lại
+    trong `block_to_json` khi thinking đang bật và signature non-empty; message cuối không gắn
+    `cache_control` lên block thinking. OpenAI-compatible bỏ qua `Block::Thinking` (reasoning
+    provider-private).
+  - **Ước lượng token:** `estimate_tokens()` tính ASCII ~4 ký tự/token, non-ASCII (tiếng Việt/CJK/
+    emoji) ~1.5 ký tự/token; `Block::Image` tính 1600 token/ảnh.
+  - **Trim note:** khi `fit_history()` bỏ bớt message, system prompt thêm dòng
+    `[Note: N earlier message(s) were trimmed…]` để model không tưởng là còn nguyên ngữ cảnh.
+  - `fetch` stream body với cap 1 MiB (`bytes_stream`) thay vì buffer cả file.
+  - `TodoItem.priority` default `"medium"` (serde default + tool schema enum high/medium/low).
+- **MCP client (`src-tauri/src/mcp.rs`):** stdio JSON-RPC 2.0 newline-delimited, protocol
+  `2024-11-05`. `connect()` → `initialize` → `notifications/initialized`; `tool_defs()` gọi
+  `tools/list` mỗi server, đặt tên `mcp__<server>__<tool>` (sanitize `[A-Za-z0-9_-]`, tối đa 64
+  tool/server); `call_tool()` gọi lại `tools/list` để map tên thật rồi `tools/call` (timeout 180s),
+  render `content` text/resource/image placeholder + `structuredContent`; kill child sau mỗi lần.
+  Server lỗi khởi động bị bỏ qua khi lấy defs (không làm chết agent), chỉ lỗi khi gọi trực tiếp.
+  Windows: lệnh không phải `.exe` chạy qua `cmd /C`; `creation_flags(CREATE_NO_WINDOW)`;
+  `kill_on_drop(true)`. Settings: `mcp_servers: Vec<McpServerConfig { name, command, args, env }>`.
+- **Compaction bằng LLM (`src-tauri/src/compact.rs` + lệnh `compact_session`):**
+  `/compact` (UI chặn và gọi command; `project::expand` trả `None`) → `pick_cut()` giữ ≥4 message
+  cuối, lùi về đầu một user turn thuần (không phải tool_result) để cặp tool hợp lệ;
+  `transcript()` rút gọn tool result (1500 ký tự) cap 80k ký tự; `summarize()` gọi `stream_chat`
+  (không tool, max_tokens 4096, system prompt tóm tắt riêng); thay phần cũ bằng 1 message user
+  `[Summary of earlier conversation — N messages were compacted…]` + assistant
+  `"Understood — continuing from that summary."` + phần tail giữ nguyên; lưu & trả Session mới.
+- **Rules & slash commands (`src-tauri/src/project.rs`):**
+  - `rules_for()`: `AGENTS.md`, `.bytwcode/rules.md`, `rules` trong `.bytwcode/config.json`,
+    ghép + cap 16k ký tự → `with_project_rules()` append vào system prompt main + subagent.
+  - `.bytwcode/commands/<name>.md` (frontmatter `description:` hoặc heading đầu), `$ARGUMENTS`.
+  - `list_commands` (Tauri command) trả builtin `compact`/`check` + project commands cho `/` menu.
+  - `expand()` trong `send_message`: `/check` → prompt chạy `check_command` (hoặc hướng dẫn cấu
+    hình); `/tên args` → template đã thay `$ARGUMENTS`; không khớp → gửi nguyên văn.
+  - **Auto-check:** `check_command` trong config; sau khi có `write`/`edit`/`multi_edit` thành công,
+    `run_turn` chạy `bash` với lệnh đó (timeout 180s) và append `[auto-check] …` vào tool result
+    cuối để model thấy lỗi ngay trong cùng turn.
+- **Per-agent model:** `Settings.agent_models: HashMap<String, String>` dạng `"provider||model"`;
+  `run_task()` tra theo `sub.name`, tìm provider cfg theo tên (rỗng = giữ provider parent), fallback
+  model parent. UI: Settings → "Model cho subagent" cho từng subagent.
+- **Vision (`Block::Image { media_type, data }`, `ImageAttachment`):** composer kéo-thả / paste /
+  nút 📎 (tối đa 8 ảnh, 8 MB/ảnh, preview + xoá); `send_message(..., attachments?)` chuẩn hoá base64
+  (bỏ prefix `data:`), lưu cùng message user; Anthropic `block_to_json` → `type:image` source base64;
+  OpenAI → content array `{type:"image_url", image_url:{url:"data:…"}}`; `MessageView` render ảnh;
+  `compact::transcript` ghi `[image attached]`.
+- **`web_search`:** `tools::web_search_def()` chỉ thêm vào defs khi `Settings.search_api_key` non-empty
+  và agent có `"web_search"` trong allowlist (đã thêm cho build/plan/general/explore); `exec_tool`
+  gọi `tools::net::web_search` (Brave Search API `/res/v1/web/search`, header
+  `X-Subscription-Token`). Không có key → tool không xuất hiện và bị từ chối nếu bịa tên.
+- **UI mới:** `store.ts` thêm `commands`, `compacting`, `refreshCommands()`, `compact()`, `send(text,
+  attachments?)`; `Chat.tsx` menu `/` (điều hướng phím), gợi ý `@file` (`suggest_files`), preview ảnh;
+  `SettingsModal.tsx` thêm `thinking_budget`, `search_api_key`, `mcp_servers`, `agent_models`;
+  `MessageView.tsx` render `thinking` (details) + ảnh user; CSS `.composer-menu`, `.attachments`,
+  `.user-images`, `.msg-img`.

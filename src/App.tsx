@@ -5,6 +5,7 @@ import { TopBar } from "./components/TopBar";
 import { Chat } from "./components/Chat";
 import { PermissionModal } from "./components/PermissionModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { UpdateBanner } from "./components/UpdateUI";
 
 export default function App() {
   const init = useStore((s) => s.init);
@@ -26,6 +27,7 @@ export default function App() {
       <Sidebar />
       <div className="main">
         <TopBar />
+        <UpdateBanner />
         <Chat />
       </div>
       {permissionReq && <PermissionModal />}

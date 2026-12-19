@@ -1,0 +1,100 @@
+//! Built-in agent profiles.
+//!
+//! Mirrors the primary/subagent split popularised by opencode & Claude Code:
+//! - `primary` agents drive a session (selected in the UI: build / plan).
+//! - `subagent` agents only run inside the `task` tool with fresh context,
+//!   a restricted tool set and a focused system prompt. They report back to
+//!   the parent agent and never talk to the user directly.
+
+pub struct AgentDef {
+    pub name: &'static str,
+    pub description: &'static str,
+    /// "primary" (drives a session) or "subagent" (run via the `task` tool).
+    pub mode: &'static str,
+    /// Tool names this agent may call.
+    pub tools: &'static [&'static str],
+    pub role_prompt: &'static str,
+}
+
+static AGENTS: &[AgentDef] = &[
+    AgentDef {
+        name: "build",
+        description: "Default coding agent — reads, edits and runs code with permission prompts.",
+        mode: "primary",
+        tools: &[
+            "read", "glob", "grep", "list", "fetch", "web_search", "todo_write", "write", "edit",
+            "multi_edit", "bash", "task",
+        ],
+        role_prompt: "You are in build mode: inspect the codebase with the tools, make changes directly, run commands to verify your work, and hand off self-contained research to subagents when it would flood the main conversation.",
+    },
+    AgentDef {
+        name: "plan",
+        description: "Planning mode — explores the codebase and produces an implementation plan without editing files.",
+        mode: "primary",
+        tools: &["read", "glob", "grep", "list", "fetch", "web_search", "todo_write", "task"],
+        role_prompt: "You are in plan mode: investigate the codebase and produce a concrete implementation plan (files to touch, exact changes, risks, verification steps). Do not modify files or run shell commands — you have no write/edit/multi_edit/bash tools. Use subagents for broad searches if useful, then answer with the plan.",
+    },
+    AgentDef {
+        name: "general",
+        description: "General-purpose subagent for multi-step work (search, read, and — if the user already granted it — edit or run commands).",
+        mode: "subagent",
+        tools: &["read", "glob", "grep", "list", "fetch", "web_search", "write", "edit", "multi_edit", "bash"],
+        role_prompt: "You are a general-purpose subagent. Complete the delegated task end to end. Editing files or running shell commands only works if the user already approved that tool in this session; otherwise report exactly what needs to be run so the parent agent can ask the user.",
+    },
+    AgentDef {
+        name: "explore",
+        description: "Fast read-only codebase explorer — finds files, symbols and answers targeted questions with path:line evidence.",
+        mode: "subagent",
+        tools: &["read", "glob", "grep", "list", "fetch", "web_search"],
+        role_prompt: "You are a read-only codebase explorer. Locate relevant files, symbols and patterns quickly. Do not propose edits unless asked; report concise findings with path:line references and short quoted snippets where they matter.",
+    },
+];
+
+#[derive(serde::Serialize)]
+pub struct AgentInfo {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub mode: &'static str,
+}
+
+pub fn list() -> Vec<AgentInfo> {
+    AGENTS
+        .iter()
+        .map(|a| AgentInfo { name: a.name, description: a.description, mode: a.mode })
+        .collect()
+}
+
+pub fn get(name: &str) -> Option<&'static AgentDef> {
+    AGENTS.iter().find(|a| a.name == name)
+}
+
+/// Resolve the agent that drives a session. Only `primary` agents qualify;
+/// anything unknown or subagent-only falls back to `build`.
+pub fn primary(name: &str) -> &'static AgentDef {
+    AGENTS
+        .iter()
+        .find(|a| a.name == name && a.mode == "primary")
+        .or_else(|| AGENTS.iter().find(|a| a.name == "build"))
+        .expect("build agent must exist")
+}
+
+/// Resolve a subagent type for the `task` tool. Primary agents are rejected.
+pub fn subagent(name: &str) -> Option<&'static AgentDef> {
+    AGENTS.iter().find(|a| a.name == name && a.mode == "subagent")
+}
+
+pub fn subagent_names() -> Vec<&'static str> {
+    AGENTS
+        .iter()
+        .filter(|a| a.mode == "subagent")
+        .map(|a| a.name)
+        .collect()
+}
+
+pub fn primary_names() -> Vec<&'static str> {
+    AGENTS
+        .iter()
+        .filter(|a| a.mode == "primary")
+        .map(|a| a.name)
+        .collect()
+}

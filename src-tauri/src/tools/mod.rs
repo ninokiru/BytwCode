@@ -1,30 +1,34 @@
 pub mod bash;
 pub mod fs;
+pub mod net;
 
 use serde_json::{json, Value};
 
+#[derive(Clone)]
 pub struct ToolDef {
-    pub name: &'static str,
-    pub description: &'static str,
+    pub name: String,
+    pub description: String,
     pub parameters: Value,
 }
 
 pub fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
-            name: "read",
-            description: "Read a text file. Returns numbered lines. Paths are relative to the working directory unless absolute.",
+            name: "read".into(),
+            description: "Read a text file as numbered lines. Paths are relative to the working directory unless absolute. For large files use offset/limit to page through the content instead of dumping the whole file.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "File path to read" }
+                    "path": { "type": "string", "description": "File path to read" },
+                    "offset": { "type": "integer", "description": "1-based line number to start from (default 1)" },
+                    "limit": { "type": "integer", "description": "Maximum lines to return (default 2000, max 5000)" }
                 },
                 "required": ["path"]
             }),
         },
         ToolDef {
-            name: "write",
-            description: "Create or overwrite a file with the given content. Parent directories are created automatically.",
+            name: "write".into(),
+            description: "Create or overwrite a file with the given content. Parent directories are created automatically.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -35,8 +39,8 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
-            name: "edit",
-            description: "Replace text inside an existing file. old_string must appear exactly once unless replace_all is true. Read the file first to get exact text.",
+            name: "edit".into(),
+            description: "Replace text inside an existing file. old_string must appear exactly once unless replace_all is true. Read the file first to get exact text.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -49,8 +53,32 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
-            name: "bash",
-            description: "Run a shell command in the working directory and return stdout/stderr. On Windows runs via cmd /C.",
+            name: "multi_edit".into(),
+            description: "Apply several edits in one call: edits is an array of {path, old_string, new_string, replace_all?}. Each old_string must appear exactly once in its file unless replace_all is true. All edits are staged first — if any fails, no file is written.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "edits": {
+                        "type": "array",
+                        "description": "Edits to apply, in order",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": { "type": "string", "description": "File path to edit" },
+                                "old_string": { "type": "string", "description": "Exact text to replace (unique unless replace_all)" },
+                                "new_string": { "type": "string", "description": "Replacement text" },
+                                "replace_all": { "type": "boolean", "description": "Replace every occurrence (default false)" }
+                            },
+                            "required": ["path", "old_string", "new_string"]
+                        }
+                    }
+                },
+                "required": ["edits"]
+            }),
+        },
+        ToolDef {
+            name: "bash".into(),
+            description: "Run a shell command in the working directory and return stdout/stderr. On Windows runs via cmd /C.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -61,8 +89,8 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
-            name: "glob",
-            description: "Find files by wildcard pattern, e.g. \"src/**/*.rs\" or \"*.md\".",
+            name: "glob".into(),
+            description: "Find files by wildcard pattern, e.g. \"src/**/*.rs\" or \"*.md\".".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -72,18 +100,111 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
-            name: "grep",
-            description: "Search file contents with a regular expression across the working directory. Returns file:line: text matches.",
+            name: "grep".into(),
+            description: "Search file contents with a regular expression across the working directory (or a sub-path). Returns file:line: text matches.".into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "pattern": { "type": "string", "description": "Regular expression to search for" },
-                    "include": { "type": "string", "description": "Optional glob to filter files, e.g. \"*.ts\"" }
+                    "include": { "type": "string", "description": "Optional filename glob to filter files, e.g. \"*.ts\"" },
+                    "path": { "type": "string", "description": "Optional file or directory (relative to cwd or absolute) to limit the search to" }
                 },
                 "required": ["pattern"]
             }),
         },
+        ToolDef {
+            name: "list".into(),
+            description: "List the entries of a directory (sub-directories with a trailing '/', then files). Does not recurse; use glob for recursive patterns.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Directory to list (default: working directory)" }
+                }
+            }),
+        },
+        ToolDef {
+            name: "fetch".into(),
+            description: "Fetch an http(s) URL and return its content as readable text. HTML pages are converted to plain text (scripts/styles removed); JSON and plain text are returned as-is. Use for docs, changelogs, API references or raw files.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string", "description": "http:// or https:// URL to fetch" },
+                    "timeout_secs": { "type": "integer", "description": "Timeout in seconds (default 20, max 60)" }
+                },
+                "required": ["url"]
+            }),
+        },
+        ToolDef {
+            name: "todo_write".into(),
+            description: "Replace this session's task list with the given items. Use it to plan and track multi-step work: keep exactly one item in_progress at a time and mark items completed as soon as they are done.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "todos": {
+                        "type": "array",
+                        "description": "The full task list, in order",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "content": { "type": "string", "description": "What needs to be done" },
+                                "status": { "type": "string", "enum": ["pending", "in_progress", "completed"], "description": "Current status" },
+                                "priority": { "type": "string", "enum": ["high", "medium", "low"], "description": "Optional priority (default medium)" }
+                            },
+                            "required": ["content", "status"]
+                        }
+                    }
+                },
+                "required": ["todos"]
+            }),
+        },
+        ToolDef {
+            name: "task".into(),
+            description: "Delegate a self-contained piece of work to a subagent that runs with its own fresh context and a restricted tool set, then returns a final report. Use it for broad exploration, research, or multi-file investigation whose intermediate output would flood this conversation. The subagent cannot see this conversation, so put every needed detail, file path and question into `prompt`. Launch several `task` calls in the same message when the work is independent — they run in parallel. `explore` is read-only (read/glob/grep) and fast; `general` can also edit files and run commands, but only for tools the user already granted this session.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "description": { "type": "string", "description": "Short 3-8 word label shown in the UI" },
+                    "prompt": { "type": "string", "description": "Complete, self-contained task for the subagent: goal, context, paths, constraints, what to report back" },
+                    "subagent_type": { "type": "string", "enum": ["explore", "general"], "description": "Which subagent to run: 'explore' (read-only search) or 'general' (multi-step worker)" }
+                },
+                "required": ["description", "prompt", "subagent_type"]
+            }),
+        },
     ]
+}
+
+/// `web_search` is only exposed to the model when a Brave Search API key is
+/// configured in Settings (handled in the agent loop, not in `definitions`).
+pub fn web_search_def() -> ToolDef {
+    ToolDef {
+        name: "web_search".into(),
+        description: "Search the web (Brave Search API) and return the top results with title, URL and snippet. Use it for current information, then fetch a result URL for the full page.".into(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Search query" },
+                "count": { "type": "integer", "description": "Number of results (default 5, max 10)" }
+            },
+            "required": ["query"]
+        }),
+    }
+}
+
+/// Tool definitions available to a specific agent profile.
+pub fn definitions_for(agent: &str) -> Vec<ToolDef> {
+    let Some(def) = crate::agents::get(agent) else {
+        return Vec::new();
+    };
+    definitions()
+        .into_iter()
+        .filter(|t| def.tools.iter().any(|a| *a == t.name.as_str()))
+        .collect()
+}
+
+/// All tool names across every agent profile (kept for diagnostics/tests).
+#[allow(dead_code)]
+pub fn all_tool_names() -> Vec<String> {
+    definitions().into_iter().map(|t| t.name).collect()
 }
 
 pub async fn execute(name: &str, input: &Value, cwd: &str) -> Result<String, String> {
@@ -91,17 +212,21 @@ pub async fn execute(name: &str, input: &Value, cwd: &str) -> Result<String, Str
         "read" => fs::read_file(input, cwd).await,
         "write" => fs::write_file(input, cwd).await,
         "edit" => fs::edit_file(input, cwd).await,
+        "multi_edit" => fs::multi_edit(input, cwd).await,
         "bash" => bash::run_command(input, cwd).await,
         "glob" => fs::glob_files(input, cwd).await,
         "grep" => fs::grep_files(input, cwd).await,
+        "list" => fs::list_dir(input, cwd).await,
+        "fetch" => net::fetch_url(input).await,
         other => return Err(format!("Unknown tool: {other}")),
     };
     out.map(|s| cap_output(&s))
 }
 
 /// Tools that modify the system and therefore require user approval.
+/// (`todo_write` only touches session state and is handled in the agent loop.)
 pub fn is_gated(name: &str) -> bool {
-    matches!(name, "write" | "edit" | "bash")
+    matches!(name, "write" | "edit" | "multi_edit" | "bash")
 }
 
 pub fn req_str(input: &Value, key: &str) -> Result<String, String> {

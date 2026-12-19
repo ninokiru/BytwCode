@@ -1,6 +1,10 @@
 mod agent;
+mod agents;
 mod commands;
+mod compact;
+mod mcp;
 mod models;
+mod project;
 mod providers;
 mod store;
 mod tools;
@@ -26,6 +30,8 @@ impl AppState {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Arc::new(AppState::new()))
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
@@ -39,7 +45,11 @@ pub fn run() {
             commands::send_message,
             commands::cancel_turn,
             commands::respond_permission,
+            commands::list_agents,
             commands::pick_folder,
+            commands::list_commands,
+            commands::suggest_files,
+            commands::compact_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

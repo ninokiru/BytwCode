@@ -11,6 +11,7 @@ fn message_to_json(m: &Message) -> Vec<Value> {
         crate::models::Role::User => {
             let mut text = String::new();
             let mut tool_msgs: Vec<Value> = Vec::new();
+            let mut images: Vec<Value> = Vec::new();
             for b in &m.blocks {
                 match b {
                     Block::Text { text: t } => {
@@ -31,11 +32,24 @@ fn message_to_json(m: &Message) -> Vec<Value> {
                             "content": content,
                         }));
                     }
-                    Block::ToolUse { .. } => {}
+                    Block::Image { media_type, data } => {
+                        images.push(json!({
+                            "type": "image_url",
+                            "image_url": { "url": format!("data:{media_type};base64,{data}") },
+                        }));
+                    }
+                    Block::ToolUse { .. } | Block::Thinking { .. } => {}
                 }
             }
             out.extend(tool_msgs);
-            if !text.is_empty() {
+            if !images.is_empty() {
+                let mut parts: Vec<Value> = Vec::new();
+                if !text.is_empty() {
+                    parts.push(json!({ "type": "text", "text": text }));
+                }
+                parts.extend(images);
+                out.push(json!({ "role": "user", "content": parts }));
+            } else if !text.is_empty() {
                 out.push(json!({ "role": "user", "content": text }));
             }
         }
@@ -57,7 +71,8 @@ fn message_to_json(m: &Message) -> Vec<Value> {
                             "function": { "name": name, "arguments": input.to_string() },
                         }));
                     }
-                    Block::ToolResult { .. } => {}
+                    // Reasoning text is provider-private; never replayed to OpenAI-compatible APIs.
+                    Block::ToolResult { .. } | Block::Thinking { .. } | Block::Image { .. } => {}
                 }
             }
             let mut obj = Map::new();
@@ -80,6 +95,8 @@ pub async fn stream(
     system: &str,
     messages: &[Message],
     tools: &[ToolDef],
+    max_tokens: u32,
+    _thinking_budget: u32,
     tx: &Sender<StreamEvent>,
 ) -> Result<(), String> {
     let base = cfg.base_url.trim().trim_end_matches('/').to_string();
@@ -98,18 +115,35 @@ pub async fn stream(
         "model": model,
         "stream": true,
         "messages": msgs,
-        "tools": tools.iter().map(|t| json!({
-            "type": "function",
-            "function": {
-                "name": t.name,
-                "description": t.description,
-                "parameters": t.parameters,
-            },
-        })).collect::<Vec<_>>(),
     });
-    if tools.is_empty() {
-        body["tools"] = Value::Null;
-        body.as_object_mut().map(|o| o.remove("tools"));
+    if !tools.is_empty() {
+        body["tools"] = json!(tools
+            .iter()
+            .map(|t| json!({
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters,
+                },
+            }))
+            .collect::<Vec<_>>());
+    }
+    if max_tokens > 0 {
+        // OpenAI's reasoning families (o1/o3/o4/gpt-5…) reject `max_tokens`
+        // and expect `max_completion_tokens`; every other compatible server
+        // (OpenRouter, Groq, DeepSeek, Ollama, your own API…) takes
+        // `max_tokens`. Left unset when max_tokens = 0 so servers pick their
+        // own default.
+        let lower = model.to_ascii_lowercase();
+        let reasoning_family = lower.starts_with("o1")
+            || lower.starts_with("o3")
+            || lower.starts_with("o4")
+            || lower.starts_with("gpt-5");
+        let key = if reasoning_family { "max_completion_tokens" } else { "max_tokens" };
+        if let Some(obj) = body.as_object_mut() {
+            obj.insert(key.to_string(), json!(max_tokens));
+        }
     }
 
     let client = http_client()?;
@@ -146,6 +180,19 @@ pub async fn stream(
                 continue;
             };
             let delta = &choice["delta"];
+            // DeepSeek / Qwen / Kimi / OpenRouter reasoning models stream their
+            // chain-of-thought separately from the answer.
+            let reasoning = delta
+                .get("reasoning_content")
+                .and_then(|v| v.as_str())
+                .or_else(|| delta.get("reasoning").and_then(|v| v.as_str()));
+            if let Some(r) = reasoning {
+                if !r.is_empty() {
+                    tx.send(StreamEvent::ReasoningDelta(r.to_string()))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+            }
             if let Some(text) = delta["content"].as_str() {
                 if !text.is_empty() {
                     tx.send(StreamEvent::TextDelta(text.to_string()))

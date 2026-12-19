@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Bytw — Hex concepts (flat)</title>
+<style>
+  :root { --bg:#0d0f16; --card:#141826; --border:#262c3f; --text:#e8ecf4; --muted:#8f97ab; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:'Segoe UI',system-ui,sans-serif; padding:36px 40px 48px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:var(--muted); margin:0 0 28px; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(400px,1fr)); gap:22px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:22px; }
+  .row { display:flex; align-items:center; gap:18px; }
+  .meta { flex:1; }
+  .key { font-weight:700; font-size:12px; letter-spacing:1.5px; text-transform:uppercase; }
+  .name { font-size:19px; font-weight:700; margin:4px 0 6px; }
+  .desc { color:var(--muted); font-size:13px; line-height:1.55; margin:0; }
+  .pal { display:flex; gap:6px; margin-top:10px; }
+  .pal i { width:22px; height:10px; border-radius:4px; display:block; }
+  .foot { margin-top:26px; color:var(--muted); font-size:13px; }
+  .foot b { color:#7dd3fc; }
+</style>
+</head>
+<body>
+<h1>Bytw — Hex series (flat, "thợ" chứ không "AI")</h1>
+<p class="sub">Hexagon giữ nguyên — nhưng bỏ hết gradient/glow/node thần kinh. Màu phẳng 2–3 tone, chi tiết cơ khí. Đây là công thức của logo dev-tool "thật" (Docker, Kubernetes, GitLab đều flat).</p>
+
+<div class="grid">
+
+<!-- 1. HEX NUT -->
+<div class="card">
+  <div class="row">
+    <svg width="210" height="210" viewBox="0 0 1024 1024">
+      <rect width="1024" height="1024" rx="232" fill="#0f1322"/>
+      <rect x="4" y="4" width="1016" height="1016" rx="228" fill="none" stroke="#1d2436" stroke-width="6"/>
+      <path d="M 512 232 L 754 372 L 754 652 L 512 792 L 270 652 L 270 372 Z" fill="#46508c"/>
+      <path d="M 512 232 L 754 372 L 754 652 L 512 792 L 270 652 L 270 372 Z" fill="none" stroke="#5a66ad" stroke-width="10"/>
+      <path d="M 702 512 L 607 676 L 417 676 L 322 512 L 417 348 L 607 348 Z" fill="none" stroke="#6b77c9" stroke-width="14"/>
+      <circle cx="512" cy="512" r="88" fill="#0f1322"/>
+      <circle cx="512" cy="512" r="88" fill="none" stroke="#6b77c9" stroke-width="8"/>
+    </svg>
+    <div class="meta">
+      <div class="key" style="color:#8b96e0">01</div>
+      <div class="name">Hex Nut</div>
+      <p class="desc">Đai ốc lục giác thật sự: thân, biên trong xoay 30°, lỗ bore — "Bytw lắp ráp phần mềm như lắp cơ khí". Chi tiết cơ khí, không_payload AI nào.</p>
+      <div class="pal"><i style="background:#46508c"></i><i style="background:#6b77c9"></i><i style="background:#0f1322"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- 2. CLUSTER -->
+<div class="card">
+  <div class="row">
+    <svg width="210" height="210" viewBox="0 0 1024 1024">
+      <rect width="1024" height="1024" rx="232" fill="#141a30"/>
+      <rect x="4" y="4" width="1016" height="1016" rx="228" fill="none" stroke="#20273f" stroke-width="6"/>
+      <path d="M 770 300 L 848 344 L 848 433 L 770 477 L 692 433 L 692 344 Z" fill="#7b87d6"/>
+      <path d="M 254 547 L 332 591 L 332 680 L 254 724 L 176 680 L 176 591 Z" fill="#7b87d6"/>
+      <path d="M 512 342 L 659 428 L 659 596 L 512 682 L 365 596 L 365 428 Z" fill="#4a56b0"/>
+      <path d="M 512 342 L 659 428 L 659 596 L 512 682 L 365 596 L 365 428 Z" fill="none" stroke="#5f6cc9" stroke-width="10"/>
+      <circle cx="512" cy="512" r="42" fill="#141a30"/>
+    </svg>
+    <div class="meta">
+      <div class="key" style="color:#9aa5e8">02</div>
+      <div class="name">Bytw Cluster</div>
+      <p class="desc">Hex lõi đặc + 2 hex vệ tinh phẳng: một người xây nhiều sản phẩm cùng hệ. Flat tuyệt đối, silhouette nhận diện tức thì.</p>
+      <div class="pal"><i style="background:#4a56b0"></i><i style="background:#7b87d6"></i><i style="background:#141a30"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- 3. HEX BADGE -->
+<div class="card">
+  <div class="row">
+    <svg width="210" height="210" viewBox="0 0 1024 1024">
+      <rect width="1024" height="1024" rx="232" fill="#142038"/>
+      <rect x="4" y="4" width="1016" height="1016" rx="228" fill="none" stroke="#1e2c4c" stroke-width="6"/>
+      <path d="M 512 212 L 772 362 L 772 662 L 512 812 L 252 662 L 252 362 Z" fill="none" stroke="#2e4470" stroke-width="40"/>
+      <path d="M 512 272 L 720 392 L 720 632 L 512 752 L 304 632 L 304 392 Z" fill="none" stroke="#5b74b8" stroke-width="11"/>
+      <path d="M 452 402 L 588 512 L 452 622" fill="none" stroke="#ff6b5e" stroke-width="62" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 636 622 L 636 402" stroke="#e8ecf4" stroke-width="62" stroke-linecap="round"/>
+    </svg>
+    <div class="meta">
+      <div class="key" style="color:#7d97d8">03</div>
+      <div class="name">Hex Prompt Badge</div>
+      <p class="desc">Hex hai viền như huy hiệu + dấu nhắc `❯|` màu coral trong suốt phẳng: DNA coding agent, ngôn ngữ tile-game hai màu.</p>
+      <div class="pal"><i style="background:#142038"></i><i style="background:#5b74b8"></i><i style="background:#ff6b5e"></i><i style="background:#e8ecf4"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- 4. HEX STACK -->
+<div class="card">
+  <div class="row">
+    <svg width="210" height="210" viewBox="0 0 1024 1024">
+      <defs>
+        <clipPath id="hx4"><path d="M 512 232 L 754 372 L 754 652 L 512 792 L 270 652 L 270 372 Z"/></clipPath>
+      </defs>
+      <rect width="1024" height="1024" rx="232" fill="#0e1420"/>
+      <rect x="4" y="4" width="1016" height="1016" rx="228" fill="none" stroke="#1b2337" stroke-width="6"/>
+      <g clip-path="url(#hx4)">
+        <rect x="230" y="200" width="564" height="214" fill="#5b74b8"/>
+        <rect x="230" y="428" width="564" height="168" fill="#3d4c8f"/>
+        <rect x="230" y="610" width="564" height="220" fill="#2b3455"/>
+      </g>
+      <path d="M 512 232 L 754 372 L 754 652 L 512 792 L 270 652 L 270 372 Z" fill="none" stroke="#1b2340" stroke-width="9"/>
+    </svg>
+    <div class="meta">
+      <div class="key" style="color:#93a2e0">04</div>
+      <div class="name">Hex Stack</div>
+      <p class="desc">Hex cắt 3 lớp màu phẳng lệch tông: "stack" công nghệ mà không cần gradient. Tối giản nhất, in 1 màu vẫn đẹp.</p>
+      <div class="pal"><i style="background:#5b74b8"></i><i style="background:#3d4c8f"></i><i style="background:#2b3455"></i></div>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<p class="foot">Đây là <b>concept draft</b> — chọn mẫu xong tớ hoàn thiện chi tiết (bo góc hex, chỉnh tỷ lệ, cân optical) rồi mới sinh kit. Có thể đổi cả palette: cùng thiết kế, đổi 1 nhóm màu là biến thể sản phẩm riêng (BytwCode / Bytwina / tool...).</p>
+</body>
+</html>

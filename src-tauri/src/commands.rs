@@ -1,10 +1,40 @@
-use crate::models::{Block, Message, ProviderConfig, Role, Session, Settings};
+use crate::models::{
+    Block, ImageAttachment, Message, PermDecision, ProviderConfig, Role, Session, Settings,
+};
 use crate::{agent, store, AppState};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
 type S<'a> = State<'a, Arc<AppState>>;
+
+fn resolve_provider_model(
+    settings: &Settings,
+    provider: Option<String>,
+    model: Option<String>,
+) -> Result<(ProviderConfig, String), String> {
+    let provider_name = provider
+        .filter(|p| !p.is_empty())
+        .or_else(|| settings.default_provider.clone())
+        .ok_or_else(|| "No provider configured. Open Settings to add one.".to_string())?;
+    let cfg: ProviderConfig = settings
+        .providers
+        .iter()
+        .find(|p| p.name == provider_name)
+        .cloned()
+        .ok_or_else(|| format!("Provider '{provider_name}' not found"))?;
+    let model_name = model
+        .filter(|m| !m.is_empty())
+        .or_else(|| {
+            if settings.default_model.is_empty() {
+                None
+            } else {
+                Some(settings.default_model.clone())
+            }
+        })
+        .ok_or_else(|| "No model selected. Pick one in the top bar.".to_string())?;
+    Ok((cfg, model_name))
+}
 
 #[tauri::command]
 pub async fn get_settings(app: AppHandle) -> Result<Settings, String> {
@@ -36,6 +66,7 @@ pub async fn create_session(app: AppHandle, cwd: String) -> Result<Session, Stri
         updated_at: crate::models::now_rfc3339(),
         messages: Vec::new(),
         grants: Vec::new(),
+        todos: Vec::new(),
     };
     store::save_session(&app, &session)?;
     Ok(session)
@@ -66,6 +97,58 @@ pub async fn set_session_cwd(app: AppHandle, id: String, cwd: String) -> Result<
     Ok(session)
 }
 
+/// Slash commands available for a project (built-ins + `.bytwcode/commands/*.md`).
+#[tauri::command]
+pub async fn list_commands(cwd: String) -> Result<Vec<crate::project::SlashCommand>, String> {
+    Ok(crate::project::list_commands(&cwd))
+}
+
+/// File suggestions for the composer's `@file` picker.
+#[tauri::command]
+pub async fn suggest_files(cwd: String, query: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = std::path::Path::new(&cwd);
+        if !root.is_dir() {
+            return Vec::new();
+        }
+        let q = query.to_lowercase();
+        let mut out: Vec<String> = Vec::new();
+        let walker = walkdir::WalkDir::new(root)
+            .max_depth(8)
+            .into_iter()
+            .filter_entry(|e| {
+                let name = e.file_name().to_string_lossy();
+                !(e.file_type().is_dir()
+                    && matches!(
+                        name.as_ref(),
+                        ".git" | "node_modules" | "target" | "dist" | ".next" | "build"
+                            | ".venv" | "__pycache__"
+                    ))
+            });
+        for entry in walker.flatten() {
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let Ok(rel) = entry.path().strip_prefix(root) else {
+                continue;
+            };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            if rel.len() > 160 {
+                continue;
+            }
+            if q.is_empty() || rel.to_lowercase().contains(&q) {
+                out.push(rel);
+                if out.len() >= 24 {
+                    break;
+                }
+            }
+        }
+        out
+    })
+    .await
+    .map_err(|e| format!("suggest_files failed: {e}"))
+}
+
 #[tauri::command]
 pub async fn send_message(
     app: AppHandle,
@@ -74,22 +157,46 @@ pub async fn send_message(
     text: String,
     provider: Option<String>,
     model: Option<String>,
+    agent: Option<String>,
+    attachments: Option<Vec<ImageAttachment>>,
 ) -> Result<Session, String> {
     let mut session =
         store::load_session(&app, &session_id)?.ok_or_else(|| "session not found".to_string())?;
 
-    // Append the user message
-    let msg = Message::new(Role::User, vec![Block::text(text)]);
+    // Expand slash commands (`/check`, project commands) before storing; a
+    // non-command message is sent verbatim.
+    let effective = crate::project::expand(&session.cwd, &text).unwrap_or(text);
+
+    // Build the user message: text + any inline image attachments.
+    let mut blocks: Vec<Block> = vec![Block::text(effective.clone())];
+    if let Some(atts) = attachments {
+        for a in atts {
+            let data = if let Some(rest) = a.data.strip_prefix("data:") {
+                rest.split_once(',').map(|(_, d)| d.to_string()).unwrap_or_default()
+            } else {
+                a.data.clone()
+            };
+            let data = data.trim().to_string();
+            if data.is_empty() {
+                continue;
+            }
+            let media_type = if a.media_type.trim().is_empty() {
+                "image/png".to_string()
+            } else {
+                a.media_type.trim().to_string()
+            };
+            blocks.push(Block::Image { media_type, data });
+        }
+    }
+    let msg = Message::new(Role::User, blocks);
     session.messages.push(msg);
     if session.title == "New chat" {
-        let first = session
-            .messages
-            .iter()
-            .find(|m| m.role == Role::User)
-            .map(|m| m.text_of())
-            .unwrap_or_default();
+        let first = effective
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         if !first.is_empty() {
-            session.title = crate::tools::truncate_chars(first.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), 40);
+            session.title = crate::tools::truncate_chars(&first, 40);
         }
     }
     session.updated_at = crate::models::now_rfc3339();
@@ -97,26 +204,7 @@ pub async fn send_message(
 
     // Resolve provider + model
     let settings = store::load_settings(&app)?;
-    let provider_name = provider
-        .filter(|p| !p.is_empty())
-        .or(settings.default_provider)
-        .ok_or_else(|| "No provider configured. Open Settings to add one.".to_string())?;
-    let cfg: ProviderConfig = settings
-        .providers
-        .iter()
-        .find(|p| p.name == provider_name)
-        .cloned()
-        .ok_or_else(|| format!("Provider '{provider_name}' not found"))?;
-    let model_name = model
-        .filter(|m| !m.is_empty())
-        .or({
-            if settings.default_model.is_empty() {
-                None
-            } else {
-                Some(settings.default_model)
-            }
-        })
-        .ok_or_else(|| "No model selected. Pick one in the top bar.".to_string())?;
+    let (cfg, model_name) = resolve_provider_model(&settings, provider, model)?;
 
     // Fresh cancel flag per turn
     let cancel = Arc::new(AtomicBool::new(false));
@@ -126,13 +214,57 @@ pub async fn send_message(
         .unwrap()
         .insert(session_id.clone(), cancel.clone());
 
+    // Primary agent profile driving this turn (unknown -> "build").
+    let agent_name = crate::agents::primary(&agent.unwrap_or_default()).name.to_string();
+
     let app2 = app.clone();
     let sid = session_id.clone();
     let st = state.inner().clone();
     tauri::async_runtime::spawn(async move {
-        agent::run_turn(app2, st, sid, cfg, model_name, cancel).await;
+        agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel).await;
     });
 
+    Ok(session)
+}
+
+/// `/compact` — summarize older turns with the active model and replace them
+/// with a summary message (keeps the most recent 4 messages intact).
+#[tauri::command]
+pub async fn compact_session(
+    app: AppHandle,
+    session_id: String,
+    provider: Option<String>,
+    model: Option<String>,
+) -> Result<Session, String> {
+    let mut session =
+        store::load_session(&app, &session_id)?.ok_or_else(|| "session not found".to_string())?;
+    if session.messages.len() <= 2 {
+        return Err("Not enough history to compact yet.".to_string());
+    }
+    let cut = crate::compact::pick_cut(&session.messages, 4);
+    if cut == 0 {
+        return Err("Nothing older to compact yet — send a few more messages first.".to_string());
+    }
+    let settings = store::load_settings(&app)?;
+    let (cfg, model_name) = resolve_provider_model(&settings, provider, model)?;
+    let transcript = crate::compact::transcript(&session.messages[..cut], 1_500, 80_000);
+    let summary = crate::compact::summarize(&cfg, &model_name, &transcript).await?;
+
+    let mut new_messages: Vec<Message> = Vec::new();
+    new_messages.push(Message::new(
+        Role::User,
+        vec![Block::text(format!(
+            "[Summary of earlier conversation — {cut} messages were compacted to save context]\n\n{summary}"
+        ))],
+    ));
+    new_messages.push(Message::new(
+        Role::Assistant,
+        vec![Block::text("Understood — continuing from that summary.")],
+    ));
+    new_messages.extend(session.messages[cut..].iter().cloned());
+    session.messages = new_messages;
+    session.updated_at = crate::models::now_rfc3339();
+    store::save_session(&app, &session)?;
     Ok(session)
 }
 
@@ -152,7 +284,7 @@ pub async fn cancel_turn(state: S<'_>, app: AppHandle, session_id: String) -> Re
     };
     for id in pending_ids {
         if let Some(p) = state.pending.lock().unwrap().remove(&id) {
-            let _ = p.tx.send(crate::models::PermDecision { approve: false, always: false });
+            let _ = p.tx.send(PermDecision { approve: false, always: false });
         }
     }
     // Reset the status so the UI is not stuck on "running"
@@ -181,9 +313,14 @@ pub async fn respond_permission(
                 }
             }
         }
-        let _ = p.tx.send(crate::models::PermDecision { approve, always });
+        let _ = p.tx.send(PermDecision { approve, always });
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn list_agents() -> Result<Vec<crate::agents::AgentInfo>, String> {
+    Ok(crate::agents::list())
 }
 
 #[tauri::command]
@@ -197,4 +334,3 @@ pub async fn pick_folder() -> Result<Option<String>, String> {
     .await
     .map_err(|e| format!("dialog failed: {e}"))
 }
-

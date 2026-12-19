@@ -1,0 +1,189 @@
+//! Project-level configuration read from the working directory:
+//!
+//! - **Rules** — `AGENTS.md`, `.bytwcode/rules.md` and the `rules` field of
+//!   `.bytwcode/config.json` are appended to the system prompt.
+//! - **Check command** — `check_command` in `.bytwcode/config.json` tells the
+//!   agent how to verify edits (and powers the `/check` slash command).
+//! - **Slash commands** — `.bytwcode/commands/<name>.md` templates, exposed as
+//!   `/<name> [arguments]` (`$ARGUMENTS` is replaced by the text after the
+//!   command name).
+
+use serde::Serialize;
+use std::path::Path;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SlashCommand {
+    pub name: String,
+    pub description: String,
+    /// "builtin" or "project"
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+struct ProjectConfig {
+    #[serde(default)]
+    rules: String,
+    #[serde(default)]
+    check_command: String,
+}
+
+fn read_text(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
+fn config(cwd: &str) -> ProjectConfig {
+    let p = Path::new(cwd).join(".bytwcode").join("config.json");
+    read_text(&p)
+        .and_then(|s| serde_json::from_str::<ProjectConfig>(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Combined project rules (capped so a huge file cannot crowd out context).
+pub fn rules_for(cwd: &str) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let cfg = config(cwd);
+    if !cfg.rules.trim().is_empty() {
+        parts.push(cfg.rules.trim().to_string());
+    }
+    for (label, rel) in [
+        ("AGENTS.md", "AGENTS.md"),
+        (".bytwcode/rules.md", ".bytwcode/rules.md"),
+    ] {
+        if let Some(text) = read_text(&Path::new(cwd).join(rel)) {
+            let text = text.trim();
+            if !text.is_empty() {
+                parts.push(format!("<!-- {label} -->\n{text}"));
+            }
+        }
+    }
+    if parts.is_empty() {
+        return String::new();
+    }
+    let joined = parts.join("\n\n");
+    let max = 16_000usize;
+    if joined.chars().count() <= max {
+        joined
+    } else {
+        let cut: String = joined.chars().take(max).collect();
+        format!("{cut}\n… [rules truncated]")
+    }
+}
+
+/// The project's verification command, if configured.
+pub fn check_command(cwd: &str) -> Option<String> {
+    let cfg = config(cwd);
+    let cmd = cfg.check_command.trim().to_string();
+    if cmd.is_empty() { None } else { Some(cmd) }
+}
+
+fn parse_command_file(raw: &str) -> (String, String) {
+    let mut desc = String::new();
+    let mut body = raw;
+    if let Some(rest) = raw.strip_prefix("---") {
+        if let Some(end) = rest.find("\n---") {
+            let fm = &rest[..end];
+            for line in fm.lines() {
+                let l = line.trim();
+                if let Some(d) = l.strip_prefix("description:") {
+                    desc = d.trim().trim_matches('"').trim_matches('\'').to_string();
+                }
+            }
+            let after = &rest[end + 4..];
+            body = after.strip_prefix('\n').unwrap_or(after);
+        }
+    }
+    if desc.is_empty() {
+        desc = body
+            .lines()
+            .map(|l| l.trim())
+            .find(|l| !l.is_empty())
+            .unwrap_or("")
+            .trim_start_matches('#')
+            .trim()
+            .to_string();
+    }
+    (desc, body.to_string())
+}
+
+fn project_command_files(cwd: &str) -> Vec<(String, String, String)> {
+    let dir = Path::new(cwd).join(".bytwcode").join("commands");
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            continue;
+        }
+        let Some(name) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let Some(raw) = read_text(&path) else { continue };
+        let (desc, body) = parse_command_file(&raw);
+        out.push((name.to_string(), desc, body));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+/// Built-in slash commands (always available).
+pub fn builtin_commands() -> Vec<SlashCommand> {
+    vec![
+        SlashCommand {
+            name: "compact".into(),
+            description: "Summarise older turns to free context".into(),
+            source: "builtin".into(),
+        },
+        SlashCommand {
+            name: "check".into(),
+            description: "Run the project check command".into(),
+            source: "builtin".into(),
+        },
+    ]
+}
+
+/// Slash commands visible in the UI for a project.
+pub fn list_commands(cwd: &str) -> Vec<SlashCommand> {
+    let mut out = builtin_commands();
+    for (name, desc, _) in project_command_files(cwd) {
+        out.push(SlashCommand {
+            name,
+            description: desc,
+            source: "project".into(),
+        });
+    }
+    out
+}
+
+/// Expands `/name args` into the command's prompt text. Returns `None` when
+/// the text is not a known slash command (the message is then sent verbatim).
+/// `/compact` is handled by the frontend and intentionally not expanded here.
+pub fn expand(cwd: &str, text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let rest = trimmed.strip_prefix('/')?;
+    let mut iter = rest.splitn(2, |c: char| c.is_whitespace());
+    let name = iter.next().unwrap_or("").trim();
+    let args = iter.next().unwrap_or("").trim();
+    if name.is_empty() {
+        return None;
+    }
+    match name {
+        "compact" => None,
+        "check" => Some(match check_command(cwd) {
+            Some(cmd) => format!(
+                "Run the project check command with bash and fix any failures it reports:\n\n```\n{cmd}\n```"
+            ),
+            None => "No check_command is configured. Add one to .bytwcode/config.json as `check_command` (a shell command that verifies the project).".to_string(),
+        }),
+        _ => {
+            let files = project_command_files(cwd);
+            let found = files.into_iter().find(|(n, _, _)| n == name)?;
+            Some(found.2.replace("$ARGUMENTS", args))
+        }
+    }
+}

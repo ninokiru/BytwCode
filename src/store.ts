@@ -1,19 +1,42 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { check, type Update } from "@tauri-apps/plugin-updater";
+import { relaunch } from "@tauri-apps/plugin-process";
 import { dict, type T } from "./i18n";
 import type {
+  AgentInfo,
   AgentStatus,
+  ImageAttachment,
   Message,
   PermissionRequest,
   ProviderConfig,
   Session,
   SessionMeta,
   Settings,
+  SlashCommand,
+  TodoItem,
+  UpdateState,
 } from "./types";
 import { detectLang, persistLang, type Lang } from "./i18n";
 
 export type Theme = "light" | "dark";
+
+let pendingUpdate: Update | null = null;
+
+function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+function detectAgent(): string {
+  try {
+    const saved = localStorage.getItem("bytw.agent");
+    if (saved === "build" || saved === "plan") return saved;
+  } catch {
+    /* ignore */
+  }
+  return "build";
+}
 
 function detectTheme(): Theme {
   try {
@@ -32,10 +55,14 @@ export interface StreamTool {
   done: boolean;
   output: string;
   isError: boolean;
+  /** Live output for long-running tools (subagent activity stream). */
+  progress?: string;
 }
 
 export interface StreamState {
   text: string;
+  /** Model reasoning stream (Anthropic thinking / DeepSeek reasoning_content). */
+  reasoning?: string;
   tools: StreamTool[];
 }
 
@@ -53,6 +80,13 @@ interface Store {
   permissionReq: PermissionRequest | null;
   settingsOpen: boolean;
   selectedModel: { provider: string; model: string } | null;
+  selectedAgent: string;
+  agents: AgentInfo[];
+  /** Slash commands available in the active session's project. */
+  commands: SlashCommand[];
+  /** True while `/compact` is summarizing older turns. */
+  compacting: boolean;
+  update: UpdateState;
   lastError: string | null;
   booted: boolean;
   lang: Lang;
@@ -68,11 +102,16 @@ interface Store {
   removeSession: (id: string) => Promise<void>;
   renameSession: (id: string, title: string) => Promise<void>;
   changeCwd: () => Promise<void>;
-  send: (text: string) => Promise<void>;
+  send: (text: string, attachments?: ImageAttachment[]) => Promise<void>;
+  compact: () => Promise<void>;
+  refreshCommands: (cwd: string) => Promise<void>;
   stop: () => Promise<void>;
   respondPermission: (approve: boolean, always: boolean) => void;
   saveSettings: (s: Settings) => Promise<void>;
   setSelectedModel: (sel: { provider: string; model: string } | null) => void;
+  setSelectedAgent: (name: string) => void;
+  checkUpdate: () => Promise<void>;
+  installUpdate: () => Promise<void>;
   openSettings: () => void;
   closeSettings: () => void;
 }
@@ -89,6 +128,11 @@ export const useStore = create<Store>()((set, get) => ({
   permissionReq: null,
   settingsOpen: false,
   selectedModel: null,
+  selectedAgent: detectAgent(),
+  agents: [],
+  commands: [],
+  compacting: false,
+  update: { phase: "idle" },
   lastError: null,
   booted: false,
   lang: detectLang(),
@@ -119,6 +163,12 @@ export const useStore = create<Store>()((set, get) => ({
       showError(String(e));
     }
     try {
+      const agents = await invoke<AgentInfo[]>("list_agents");
+      set({ agents });
+    } catch {
+      /* agent list is cosmetic — the backend falls back to "build" */
+    }
+    try {
       await get().refreshSessions();
       const sessions = get().sessions;
       if (sessions.length > 0) await get().selectSession(sessions[0].id);
@@ -126,6 +176,9 @@ export const useStore = create<Store>()((set, get) => ({
       showError(String(e));
     }
     set({ booted: true });
+
+    // Silent update probe on startup (desktop builds only).
+    if (isTauri()) void get().checkUpdate();
 
     const upd = (sessionId: string, patch: (d: SessionData) => SessionData) => {
       const d = get().data[sessionId];
@@ -140,9 +193,30 @@ export const useStore = create<Store>()((set, get) => ({
           ...d,
           stream: {
             text: (d.stream?.text ?? "") + delta,
+            reasoning: d.stream?.reasoning,
             tools: d.stream?.tools ?? [],
           },
         }));
+      }),
+    );
+
+    unlisteners.push(
+      await listen<{ session: string; id?: string; delta: string }>("agent://reasoning", (e) => {
+        const { session, delta, id } = e.payload;
+        if (id) return; // subagent reasoning stays out of the main stream
+        upd(session, (d) => ({
+          ...d,
+          stream: d.stream
+            ? { ...d.stream, reasoning: (d.stream.reasoning ?? "") + delta }
+            : d.stream,
+        }));
+      }),
+    );
+
+    unlisteners.push(
+      await listen<{ session: string; todos: TodoItem[] }>("agent://todos", (e) => {
+        const { session, todos } = e.payload;
+        upd(session, (d) => ({ ...d, session: { ...d.session, todos } }));
       }),
     );
 
@@ -155,9 +229,10 @@ export const useStore = create<Store>()((set, get) => ({
             ...d,
             stream: {
               text: d.stream?.text ?? "",
+              reasoning: d.stream?.reasoning,
               tools: [
                 ...(d.stream?.tools ?? []).filter((t) => t.id !== id),
-                { id, name, input, done: false, output: "", isError: false },
+                { id, name, input, done: false, output: "", isError: false, progress: "" },
               ],
             },
           }));
@@ -174,12 +249,32 @@ export const useStore = create<Store>()((set, get) => ({
             ...d,
             stream: d.stream
               ? {
-                  text: d.stream.text,
+                  ...d.stream,
                   tools: d.stream.tools.map((t) =>
                     t.id === id ? { ...t, done: true, output, isError: is_error } : t,
                   ),
                 }
               : null,
+          }));
+        },
+      ),
+    );
+
+    unlisteners.push(
+      await listen<{ session: string; id: string; delta: string }>(
+        "agent://task-progress",
+        (e) => {
+          const { session, id, delta } = e.payload;
+          upd(session, (d) => ({
+            ...d,
+            stream: d.stream
+              ? {
+                  ...d.stream,
+                  tools: d.stream.tools.map((t) =>
+                    t.id === id ? { ...t, progress: (t.progress ?? "") + delta } : t,
+                  ),
+                }
+              : d.stream,
           }));
         },
       ),
@@ -242,6 +337,7 @@ export const useStore = create<Store>()((set, get) => ({
       activeId: id,
       data: { ...get().data, [id]: { session, status: "idle", stream: null } },
     });
+    await get().refreshCommands(session.cwd);
   },
 
   newSession: async () => {
@@ -253,6 +349,7 @@ export const useStore = create<Store>()((set, get) => ({
       activeId: session.id,
       data: { ...get().data, [session.id]: { session, status: "idle", stream: null } },
     });
+    await get().refreshCommands(cwd);
   },
 
   removeSession: async (id) => {
@@ -280,12 +377,27 @@ export const useStore = create<Store>()((set, get) => ({
     if (!cwd) return;
     const session = await invoke<Session>("set_session_cwd", { id, cwd });
     set({ data: { ...get().data, [id]: { ...get().data[id], session } } });
+    await get().refreshCommands(cwd);
     await get().refreshSessions();
   },
 
-  send: async (text) => {
+  refreshCommands: async (cwd) => {
+    if (!cwd) {
+      set({ commands: [] });
+      return;
+    }
+    try {
+      const commands = await invoke<SlashCommand[]>("list_commands", { cwd });
+      set({ commands });
+    } catch {
+      set({ commands: [] });
+    }
+  },
+
+  send: async (text, attachments) => {
     const id = get().activeId;
-    if (!id || !text.trim()) return;
+    const hasAttachments = !!attachments && attachments.length > 0;
+    if (!id || (!text.trim() && !hasAttachments)) return;
     const sel = get().selectedModel;
     try {
       const session = await invoke<Session>("send_message", {
@@ -293,6 +405,8 @@ export const useStore = create<Store>()((set, get) => ({
         text,
         provider: sel?.provider ?? null,
         model: sel?.model ?? null,
+        agent: get().selectedAgent,
+        attachments: hasAttachments ? attachments : null,
       });
       set({
         data: {
@@ -303,6 +417,29 @@ export const useStore = create<Store>()((set, get) => ({
       get().refreshSessions().catch(() => {});
     } catch (e) {
       showError(String(e));
+    }
+  },
+
+  compact: async () => {
+    const id = get().activeId;
+    if (!id || get().compacting) return;
+    const sel = get().selectedModel;
+    set({ compacting: true });
+    try {
+      const session = await invoke<Session>("compact_session", {
+        sessionId: id,
+        provider: sel?.provider ?? null,
+        model: sel?.model ?? null,
+      });
+      const d = get().data[id];
+      if (d) {
+        set({ data: { ...get().data, [id]: { ...d, session } } });
+      }
+      get().refreshSessions().catch(() => {});
+    } catch (e) {
+      showError(String(e));
+    } finally {
+      set({ compacting: false });
     }
   },
 
@@ -330,6 +467,90 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   setSelectedModel: (sel) => set({ selectedModel: sel }),
+
+  setSelectedAgent: (name) => {
+    const clean = name === "plan" ? "plan" : "build";
+    try {
+      localStorage.setItem("bytw.agent", clean);
+    } catch {
+      /* ignore */
+    }
+    set({ selectedAgent: clean });
+  },
+
+  checkUpdate: async () => {
+    if (!isTauri()) {
+      set({ update: { phase: "unsupported" } });
+      return;
+    }
+    const cur = get().update;
+    if (cur.phase === "checking" || cur.phase === "downloading" || cur.phase === "ready") return;
+    if (cur.phase === "available" && pendingUpdate) return;
+    set({ update: { phase: "checking" } });
+    try {
+      const update = await check();
+      if (!update) {
+        pendingUpdate = null;
+        set({ update: { phase: "up-to-date" } });
+        return;
+      }
+      pendingUpdate = update;
+      set({
+        update: {
+          phase: "available",
+          version: update.version,
+          currentVersion: update.currentVersion,
+          notes: update.body ?? undefined,
+          date: update.date ?? undefined,
+        },
+      });
+    } catch (e) {
+      set({ update: { phase: "error", error: String(e) } });
+    }
+  },
+
+  installUpdate: async () => {
+    const update = pendingUpdate;
+    if (!update) return;
+    const cur = get().update;
+    if (cur.phase === "downloading" || cur.phase === "ready") return;
+    let downloaded = 0;
+    let total: number | undefined;
+    set({
+      update: {
+        ...cur,
+        phase: "downloading",
+        downloaded: 0,
+        total: undefined,
+        progress: 0,
+        error: undefined,
+      },
+    });
+    try {
+      await update.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          total = event.data.contentLength;
+          set({
+            update: { ...get().update, phase: "downloading", total, downloaded: 0, progress: 0 },
+          });
+        } else if (event.event === "Progress") {
+          downloaded += event.data.chunkLength;
+          const progress =
+            total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : undefined;
+          set({ update: { ...get().update, downloaded, total, progress } });
+        } else {
+          set({ update: { ...get().update, phase: "ready", progress: 100 } });
+        }
+      });
+      set({ update: { ...get().update, phase: "ready", progress: 100 } });
+      // Windows: the passive installer was launched and the app is exiting.
+      // macOS/Linux: relaunch picks up the freshly installed version.
+      await relaunch();
+    } catch (e) {
+      set({ update: { ...get().update, phase: "error", error: String(e) } });
+    }
+  },
+
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
 }));
