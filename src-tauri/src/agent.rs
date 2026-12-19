@@ -18,6 +18,37 @@ fn emit(app: &AppHandle, event: &str, payload: Value) {
     let _ = app.emit(event, payload);
 }
 
+/// Claims `paths` for this session — refuses any path already held by a
+/// DIFFERENT live session (parallel-agent conflict detection). Same-session
+/// re-claims are fine (one turn at a time per session).
+fn lock_paths(state: &AppState, sid: &str, paths: &[std::path::PathBuf]) -> Result<(), String> {
+    let mut locks = state.file_locks.lock().unwrap();
+    for p in paths {
+        let key = p.to_string_lossy().to_string();
+        if let Some(holder) = locks.get(&key) {
+            if holder != sid {
+                return Err(format!(
+                    "File conflict: '{key}' is currently being modified by another session. Wait for it to finish or coordinate the change."
+                ));
+            }
+        }
+    }
+    for p in paths {
+        locks.insert(p.to_string_lossy().to_string(), sid.to_string());
+    }
+    Ok(())
+}
+
+fn unlock_paths(state: &AppState, sid: &str, paths: &[std::path::PathBuf]) {
+    let mut locks = state.file_locks.lock().unwrap();
+    for p in paths {
+        let key = p.to_string_lossy().to_string();
+        if locks.get(&key).map(|h| h == sid).unwrap_or(false) {
+            locks.remove(&key);
+        }
+    }
+}
+
 /// Oversized tool outputs become artifacts: full text lands under
 /// `appData/artifacts/<session>/` and the model gets head + tail + the path,
 /// so a 200k-line build log cannot eat the context window.
@@ -689,6 +720,49 @@ async fn exec_tool(
             .await
             .map(|s| tools::cap_output(&s));
     }
+    if tname == "find_symbol" || tname == "code_refs" {
+        let arg_key = if tname == "find_symbol" { "query" } else { "name" };
+        let arg = tinput
+            .get(arg_key)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        if arg.trim().is_empty() {
+            return Err(format!("'{arg_key}' is required."));
+        }
+        let app = ctx.app.clone();
+        let cwd = ctx.cwd.clone();
+        let is_find = tname == "find_symbol";
+        let res = tauri::async_runtime::spawn_blocking(move || {
+            if is_find {
+                crate::index::find_symbol(&app, &cwd, &arg).map(|syms| {
+                    syms.into_iter()
+                        .map(|s| {
+                            format!(
+                                "{} ({}) {}:{} — {}",
+                                s.name, s.kind, s.file, s.line, s.signature
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+            } else {
+                crate::index::code_refs(&app, &cwd, &arg)
+            }
+        })
+        .await
+        .map_err(|e| format!("index task failed: {e}"))?;
+        let list = res?;
+        if list.is_empty() {
+            return Ok("(no matches)".to_string());
+        }
+        let mut out = list.join("\n");
+        if !is_find {
+            out.push_str(
+                "\n\nCombine with find_symbol for the definition; edit callers only after reading each site.",
+            );
+        }
+        return Ok(out);
+    }
     if tname == "bash" {
         let cmd = tinput
             .get("command")
@@ -959,9 +1033,49 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
             emit(&parent.app, "agent://task-progress", note);
 
             if tools::is_gated(&tname) {
-                // Box::pin breaks the exec_tool ↔ run_task async recursion
-                // (run_task dispatches gated tools back through exec_tool).
-                let output = Box::pin(exec_tool(&task_ctx, &tid, &tname, &tinput)).await;
+                // Same mutation-safety contract as the main turn: checkpoint
+                // gate + cross-session file lock + journal before executing.
+                let mut mutation_paths: Vec<std::path::PathBuf> = Vec::new();
+                let mut gate_error: Option<String> = None;
+                if matches!(tname.as_str(), "write" | "edit" | "multi_edit") {
+                    mutation_paths = crate::tools::fs::touched_paths(&tname, &tinput, &parent.cwd);
+                    let pairs: Vec<(String, std::path::PathBuf)> = mutation_paths
+                        .iter()
+                        .map(|p| (p.to_string_lossy().to_string(), p.clone()))
+                        .collect();
+                    if let Err(e) = crate::checkpoint::snapshot(
+                        &parent.app,
+                        &parent.sid,
+                        &tname,
+                        &progress_summary(&tname, &tinput),
+                        &pairs,
+                    ) {
+                        gate_error = Some(format!("Checkpoint failed, mutation refused: {e}"));
+                    }
+                }
+                if gate_error.is_none() && !mutation_paths.is_empty() {
+                    if let Err(e) = lock_paths(&parent.state, &parent.sid, &mutation_paths) {
+                        gate_error = Some(e);
+                    }
+                }
+                let output = if let Some(content) = gate_error {
+                    Err(content)
+                } else {
+                    crate::journal::mark_started(&parent.app, &parent.sid, &tid, &tname);
+                    // Box::pin breaks the exec_tool ↔ run_task async recursion
+                    // (run_task dispatches gated tools back through exec_tool).
+                    let out = Box::pin(exec_tool(&task_ctx, &tid, &tname, &tinput)).await;
+                    match &out {
+                        Ok(s) => crate::journal::mark_completed(
+                            &parent.app, &parent.sid, &tid, &tname, s, false,
+                        ),
+                        Err(e) => crate::journal::mark_completed(
+                            &parent.app, &parent.sid, &tid, &tname, e, true,
+                        ),
+                    }
+                    out
+                };
+                unlock_paths(&parent.state, &parent.sid, &mutation_paths);
                 let is_error = output.is_err();
                 let content = match output {
                     Ok(s) => s,
@@ -1016,6 +1130,33 @@ pub async fn run_turn(
 
     // Generation + context limits from Settings (0 max_tokens = provider auto).
     let settings = store::load_settings(&app).unwrap_or_default();
+    // Model router (auto mode): classify the request once at turn start and
+    // swap in the class's configured model — never mid-turn, so cost stays
+    // bounded. Missing/invalid entries fall back to the selected model.
+    if let Ok(Some(session_early)) = store::load_session(&app, &sid) {
+        if let Some(req) = session_early.messages.iter().rev().find_map(|m| {
+            if m.role != Role::User {
+                return None;
+            }
+            m.blocks.iter().find_map(|b| match b {
+                Block::Text { text } if !text.trim().is_empty() => Some(text.clone()),
+                _ => None,
+            })
+        }) {
+            if let Some((pname, mname, class)) = crate::router::pick(&settings, &req) {
+                if let Some(pcfg) = settings.providers.iter().find(|p| p.name == pname) {
+                    cfg = pcfg.clone();
+                    model = mname.clone();
+                    emit(
+                        &app,
+                        "agent://status",
+                        json!({ "session": sid, "state": "running",
+                                 "router": class.as_str(), "model": mname }),
+                    );
+                }
+            }
+        }
+    }
     // Capability registry: per-model defaults AND-ed with the provider's
     // manual checkboxes (checkbox stays the hard gate for weird endpoints).
     let mut cfg = cfg;
@@ -1074,7 +1215,10 @@ pub async fn run_turn(
             return;
         };
         let cwd = session.cwd.clone();
-        let system = with_project_rules(system_prompt(&cwd, agent_def), &cwd);
+        let mut system = with_project_rules(system_prompt(&cwd, agent_def), &cwd);
+        if settings.router_mode == "smart" {
+            system.push_str(crate::router::SMART_ADDENDUM);
+        }
 
         // 2. Stream from provider
         let mut outcome = stream_step(
@@ -1345,12 +1489,13 @@ pub async fn run_turn(
                 let output = if approved {
                     // P0 safety: a file mutation only runs when its pre-change
                     // checkpoint succeeded — a failed snapshot means no undo.
+                    let mut mutation_paths: Vec<std::path::PathBuf> = Vec::new();
                     let mut checkpoint_error: Option<String> = None;
                     if matches!(tname.as_str(), "write" | "edit" | "multi_edit") {
-                        let paths = crate::tools::fs::touched_paths(&tname, &tinput, &cwd);
-                        let pairs: Vec<(String, std::path::PathBuf)> = paths
-                            .into_iter()
-                            .map(|p| (p.to_string_lossy().to_string(), p))
+                        mutation_paths = crate::tools::fs::touched_paths(&tname, &tinput, &cwd);
+                        let pairs: Vec<(String, std::path::PathBuf)> = mutation_paths
+                            .iter()
+                            .map(|p| (p.to_string_lossy().to_string(), p.clone()))
                             .collect();
                         if let Err(e) = crate::checkpoint::snapshot(
                             &app,
@@ -1361,6 +1506,13 @@ pub async fn run_turn(
                         ) {
                             checkpoint_error =
                                 Some(format!("Checkpoint failed, mutation refused: {e}"));
+                        }
+                    }
+                    // Cross-session file ownership: refuse paths another live
+                    // session is mutating right now.
+                    if checkpoint_error.is_none() && !mutation_paths.is_empty() {
+                        if let Err(e) = lock_paths(&state, &sid, &mutation_paths) {
+                            checkpoint_error = Some(e);
                         }
                     }
                     if let Some(content) = checkpoint_error {
@@ -1378,6 +1530,7 @@ pub async fn run_turn(
                                 crate::journal::mark_completed(&app, &sid, &tid, &tname, e, true)
                             }
                         }
+                        unlock_paths(&state, &sid, &mutation_paths);
                         out
                     }
                 } else {

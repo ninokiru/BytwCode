@@ -74,6 +74,10 @@ export function SettingsModal() {
           max_tool_repeats: 3,
           max_turn_tokens: 0,
           max_turn_cost_usd: 0,
+          router_mode: "manual",
+          router_fast: "",
+          router_reasoning: "",
+          router_code: "",
         },
   );
   const [mcp, setMcp] = useState<McpDraft[]>(() =>
@@ -189,6 +193,10 @@ export function SettingsModal() {
       max_tool_repeats: Math.max(1, Math.floor(Number(draft.max_tool_repeats) || 3)),
       max_turn_tokens: Math.max(0, Math.floor(Number(draft.max_turn_tokens) || 0)),
       max_turn_cost_usd: Math.max(0, Number(draft.max_turn_cost_usd) || 0),
+      router_mode: draft.router_mode || "manual",
+      router_fast: (draft.router_fast ?? "").trim(),
+      router_reasoning: (draft.router_reasoning ?? "").trim(),
+      router_code: (draft.router_code ?? "").trim(),
       agent_models: Object.fromEntries(
         Object.entries(draft.agent_models ?? {}).filter(([, v]) => !!v),
       ),
@@ -702,6 +710,52 @@ export function SettingsModal() {
               />
             </label>
           </div>
+
+          <div className="section-label">{t.routerSection}</div>
+          <label className="field">
+            <span>{t.routerModeLabel}</span>
+            <select
+              className="full"
+              value={draft.router_mode ?? "manual"}
+              onChange={(e) => setDraft((d) => ({ ...d, router_mode: e.target.value }))}
+            >
+              <option value="manual">{t.routerManual}</option>
+              <option value="auto">{t.routerAuto}</option>
+              <option value="smart">{t.routerSmart}</option>
+            </select>
+          </label>
+          {draft.router_mode === "auto" && (
+            <>
+              <label className="field">
+                <span>{t.routerFastLabel}</span>
+                <input
+                  className="full"
+                  placeholder="OpenRouter||claude-haiku-4-5"
+                  value={draft.router_fast ?? ""}
+                  onChange={(e) => setDraft((d) => ({ ...d, router_fast: e.target.value }))}
+                />
+              </label>
+              <label className="field">
+                <span>{t.routerReasoningLabel}</span>
+                <input
+                  className="full"
+                  placeholder="Anthropic||claude-opus-4-5"
+                  value={draft.router_reasoning ?? ""}
+                  onChange={(e) => setDraft((d) => ({ ...d, router_reasoning: e.target.value }))}
+                />
+              </label>
+              <label className="field">
+                <span>{t.routerCodeLabel}</span>
+                <input
+                  className="full"
+                  placeholder="Anthropic||claude-sonnet-4-5"
+                  value={draft.router_code ?? ""}
+                  onChange={(e) => setDraft((d) => ({ ...d, router_code: e.target.value }))}
+                />
+              </label>
+            </>
+          )}
+          <div className="provider-hint">{t.routerHint}</div>
 
           <div className="section-label">{t.updateTitle}</div>
           <UpdatePanel />

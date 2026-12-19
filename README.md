@@ -182,6 +182,21 @@ server bạn tự cài và đã xem qua.
 - **Task Resume:** đóng app giữa turn → mở lại, banner "Resume turn" cho phép tiếp tục từ đúng chỗ
   bị ngắt (tool_use dang được đóng sạch trước khi chạy lại).
 - **Ctrl+K palette:** tìm nhanh session, slash command, new chat, settings, đổi theme/ngôn ngữ.
+- **Model Router (Auto/Smart):** Settings → Model router — `manual` (mặc định), `auto` (phân loại
+  task explain/plan/code và đổi model tương ứng **một lần đầu turn**, không đổi giữa turn nên chi
+  phí không spike), `smart` (giữ model của bạn, agent tự gọi subagent `reviewer`/`tester` kiểm tra
+  chỉnh sửa trước khi tổng kết).
+- **Code index (tree-sitter):** chỉ mục symbol của dự án (fn/struct/enum/trait/type cho Rust,
+  class/interface/function/method cho TS-TSX-JS, class/function cho Python) lưu ở
+  `<appData>/index/`, incremental theo mtime. Tool `find_symbol` (tìm khai báo, cả
+  `Type::method` trong impl) và `code_refs` (ai dùng, loại trừ định nghĩa) cho agent — impact
+  analysis trước khi đổi API. Build/dependency dirs bị bỏ qua.
+- **File ownership:** mỗi session đang chạy giữ claim trên các file nó sửa; session khác (chạy
+  song song trên cùng workspace) gọi write/edit/multi_edit trúng file bị claim sẽ bị từ chối với
+  thông báo xung đột — nhiều agent không thể ghi đè nhau cùng lúc.
+- **Memory provenance:** `.bytwcode/memory.md` theo schema
+  `- [fact|decision|build|known-issue|preference] YYYY-MM-DD — nội dung (source)` — agent được
+  hướng dẫn ghi có nguồn, không chứa secrets, sửa thay vì xếp chồng mâu thuẫn.
 
 ## Ảnh đính kèm (vision)
 

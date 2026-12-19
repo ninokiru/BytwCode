@@ -503,6 +503,33 @@ Thêm sau §10.1–10.3 (chi tiết tool ở §4.4, stream ở §4.3):
 - **Subagent roles mới:** `tester` (chạy test khi bash đã grant, báo chẩn đoán file:line), `reviewer`
   (review diff/tệp, chỉ đọc), `security` (audit injection/traversal/secrets, chỉ đọc) — hiện trong
   Settings để gắn model riêng như subagent khác.
+
+### 10.9 Đợt 7 — Router Auto/Smart, code index, file ownership, memory schema
+
+- **Model Router (`src-tauri/src/router.rs`):** `Settings.router_mode` = manual | auto | smart;
+  auto: `classify()` theo keyword EN+VI → Fast (explain/summarize/tìm file) / Reasoning
+  (architecture/refactor/security/plan) / Code (mặc định); chọn model từ
+  `router_fast/router_reasoning/router_code` (`provider||model`, resolve: provider phải tồn tại,
+  model phải nằm trong danh sách nếu có). Chỉ swap **một lần đầu turn** trong `run_turn` — không
+  bao giờ giữa turn (chống chi phí spike); emit `agent://status {router, model}`. Smart: append
+  `SMART_ADDENDUM` vào system prompt yêu cầu tự review bằng subagent sau khi sửa. Entry thiếu/sai →
+  fallback model người dùng chọn.
+- **Code index (`src-tauri/src/index.rs`, tree-sitter 0.25 + grammars 0.23):** parse Rust/TS/TSX/
+  JS/PY (ts/tsx/js/py) thành symbol {name, kind, file, line, signature}; Rust impl định danh
+  `Type::method` (DFS tường minh, không đệ quy). Index JSON tại `<appData>/index/<fnv64(cwd)>.json`,
+  incremental theo mtime (max 6000 file, 512KB/file, skip target/node_modules/.git/…).
+  Tools `find_symbol` (exact → prefix → contains, cap 40) và `code_refs` (regex word-boundary,
+  loại dòng định nghĩa, cap 60) chạy trong `spawn_blocking`; smoke tests
+  (`cargo test --lib`) xác minh parser + grammar ABI.
+- **File ownership (cross-session):** `AppState.file_locks: HashMap<path, session>` — trước khi
+  chạy write/edit/multi_edit (cả main turn lẫn subagent `run_task`), claim mọi path; path do
+  session khác đang giữ → từ chối với thông báo xung đột; unlock sau khi tool xong. Cùng
+  `busy_sessions` (một turn/session) → hai agent song song không thể ghi đè cùng file.
+- **Memory schema (`project.rs::MEMORY_SCHEMA`):** khi `.bytwcode/memory.md` tồn tại, system prompt
+  nhận block quy định bullet `- [tag] date — content (source)`, 5 tag, cấm secrets, sửa thay vì
+  chồng mâu thuẫn — provenance thay vì dump tự do.
+- **Sửa lỗi compile theo CI:** grammars 0.23 không có `language()` → dùng `LANGUAGE` const;
+  `Lang` thêm `PartialEq`; capture `is_find` thay vì borrow `tname` qua `spawn_blocking`.
 - **Vision (`Block::Image { media_type, data }`, `ImageAttachment`):** composer kéo-thả / paste /
   nút 📎 (tối đa 8 ảnh, 8 MB/ảnh, preview + xoá); `send_message(..., attachments?)` chuẩn hoá base64
   (bỏ prefix `data:`), lưu cùng message user; Anthropic `block_to_json` → `type:image` source base64;

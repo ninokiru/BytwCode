@@ -69,6 +69,11 @@ pub fn rules_for(cwd: &str) -> String {
     if !parts.is_empty() {
         parts.push(String::new());
     }
+    // Memory provenance schema — appended whenever the memory file exists or
+    // the agent can edit files, so entries stay classified and sourced.
+    if parts.iter().any(|p| p.contains(".bytwcode/memory.md")) {
+        parts.push(MEMORY_SCHEMA.trim().to_string());
+    }
     let joined = parts.join("\n\n");
     let max = 16_000usize;
     let mut out = if joined.chars().count() <= max {
@@ -86,6 +91,12 @@ pub fn rules_for(cwd: &str) -> String {
     }
     out
 }
+
+/// Provenance schema for `.bytwcode/memory.md` — injected into the system
+/// prompt so entries are classifiable, dated and attributable instead of a
+/// free-form dump. The file is loaded verbatim as rules (see `with_rules`);
+/// this block tells the agent HOW to append.
+const MEMORY_SCHEMA: &str = "\n\n## Project memory (.bytwcode/memory.md)\n\nDurable project knowledge lives there. Append with the edit tool, one bullet per fact, ALWAYS in this schema:\n\n`- [fact|decision|build|known-issue|preference] YYYY-MM-DD — <content> (source: <what proved it>)`\n\n- `fact` — structure/dependency truth (\"tests live in src-tauri/tests\")\n- `decision` — an architecture choice and its why (\"SQLite for sessions — no server dep\")\n- `build` — build/verify commands and their quirks\n- `known-issue` — a bug/pitfall already hit, with the workaround\n- `preference` — explicit user preference (UI, style, workflow)\n\nRules: source is mandatory (command output, commit, user statement); never store secrets, tokens or personal data; correct a wrong entry by replacing it — do not stack contradictions; if unsure, ask the user instead of writing.";
 
 /// Lists project skills under `.bytwcode/skills/<name>/SKILL.md` (name +
 /// first description line) so the agent knows which reusable procedures

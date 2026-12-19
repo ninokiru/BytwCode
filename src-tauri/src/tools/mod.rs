@@ -170,6 +170,28 @@ pub fn definitions() -> Vec<ToolDef> {
                 "required": ["description", "prompt", "subagent_type"]
             }),
         },
+        ToolDef {
+            name: "find_symbol".into(),
+            description: "Search the project's code index (tree-sitter) for function/class/struct/interface/trait declarations by name. Returns qualified names with file, line and signature — far cheaper than grepping. Use it before editing to locate definitions, e.g. `find_symbol(\"run_turn\")` finds `Agent::run_turn` style impl methods too.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Symbol name (exact, prefix or substring, case-insensitive)" }
+                },
+                "required": ["query"]
+            }),
+        },
+        ToolDef {
+            name: "code_refs".into(),
+            description: "List textual references to a symbol across the project (callers/usages, definitions excluded) as file:line entries. Combine with find_symbol for impact analysis before changing an API.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Symbol name to find usages of" }
+                },
+                "required": ["name"]
+            }),
+        },
     ]
 }
 
@@ -235,7 +257,8 @@ pub fn side_effect_class(tool: &str) -> &'static str {
         return "external";
     }
     match tool {
-        "read" | "glob" | "grep" | "list" | "fetch" | "web_search" | "todo_write" => "none",
+        "read" | "glob" | "grep" | "list" | "fetch" | "web_search" | "todo_write"
+        | "find_symbol" | "code_refs" => "none",
         "write" | "edit" | "multi_edit" => "reversible",
         "bash" | "task" => "external",
         _ => "external",

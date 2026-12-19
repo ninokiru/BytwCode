@@ -1,6 +1,7 @@
 mod agent;
 mod agents;
 mod capabilities;
+mod index;
 mod checkpoint;
 mod commands;
 mod compact;
@@ -10,6 +11,7 @@ mod mcp;
 mod models;
 mod project;
 mod providers;
+mod router;
 mod secrets;
 mod store;
 mod tools;
@@ -23,6 +25,10 @@ pub struct AppState {
     /// Sessions with a live agent turn — checkpoint restore refuses these so
     /// the filesystem never desyncs from an in-flight run.
     pub busy_sessions: Mutex<std::collections::HashSet<String>>,
+    /// Cross-session file claims: canonical path → session id. A mutating
+    /// tool refuses paths held by a different live session (conflict
+    /// detection for parallel agents on one workspace).
+    pub file_locks: Mutex<HashMap<String, String>>,
 }
 
 impl AppState {
@@ -31,6 +37,7 @@ impl AppState {
             pending: Mutex::new(HashMap::new()),
             cancels: Mutex::new(HashMap::new()),
             busy_sessions: Mutex::new(std::collections::HashSet::new()),
+            file_locks: Mutex::new(HashMap::new()),
         }
     }
 }

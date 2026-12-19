@@ -132,6 +132,12 @@ export interface Settings {
   max_turn_tokens: number;
   /** Per-turn cost budget in USD (estimated, 0 = unlimited). */
   max_turn_cost_usd: number;
+  /** Model router: "manual" | "auto" | "smart". */
+  router_mode: string;
+  /** Auto-router models per class, "provider||model". */
+  router_fast: string;
+  router_reasoning: string;
+  router_code: string;
 }
 
 export type AgentStatus = "idle" | "running" | "waiting_permission" | "error" | "cancelled";

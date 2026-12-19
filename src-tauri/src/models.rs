@@ -307,6 +307,16 @@ pub struct Settings {
     /// Per-turn cost budget in USD (estimated). 0 = unlimited.
     #[serde(default)]
     pub max_turn_cost_usd: f64,
+    /// Model router mode: "manual" (default) | "auto" | "smart".
+    #[serde(default)]
+    pub router_mode: String,
+    /// Auto-mode models per task class, "provider||model".
+    #[serde(default)]
+    pub router_fast: String,
+    #[serde(default)]
+    pub router_reasoning: String,
+    #[serde(default)]
+    pub router_code: String,
 }
 
 fn default_check_max_rounds() -> u32 {
@@ -347,6 +357,10 @@ impl Default for Settings {
             max_tool_repeats: default_max_tool_repeats(),
             max_turn_tokens: 0,
             max_turn_cost_usd: 0.0,
+            router_mode: "manual".to_string(),
+            router_fast: String::new(),
+            router_reasoning: String::new(),
+            router_code: String::new(),
         }
     }
 }
