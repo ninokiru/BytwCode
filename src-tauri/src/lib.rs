@@ -66,6 +66,7 @@ pub fn run() {
             commands::pick_folder,
             commands::list_commands,
             commands::suggest_files,
+            commands::read_workspace_file,
             commands::compact_session,
             commands::list_checkpoints,
             commands::restore_checkpoint,

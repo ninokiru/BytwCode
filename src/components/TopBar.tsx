@@ -10,10 +10,14 @@ export function TopBar({
   onOpenPalette,
   diffOpen,
   onToggleDiff,
+  workspaceOpen,
+  onToggleWorkspace,
 }: {
   onOpenPalette: () => void;
   diffOpen?: boolean;
   onToggleDiff?: () => void;
+  workspaceOpen?: boolean;
+  onToggleWorkspace?: () => void;
 }) {
   const t = useT();
   const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
@@ -416,6 +420,17 @@ export function TopBar({
           value={value}
           onChange={(provider, model) => setSelectedModel({ provider, model })}
         />
+
+        {sid && onToggleWorkspace && (
+          <button
+            type="button"
+            className={`icon-btn${workspaceOpen ? " active" : ""}`}
+            title="Agent Workspace"
+            onClick={onToggleWorkspace}
+          >
+            <Icon name="sparkles" size={15} />
+          </button>
+        )}
 
         {sid && onToggleDiff && (
           <button

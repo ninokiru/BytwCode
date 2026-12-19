@@ -113,6 +113,39 @@ pub async fn list_commands(cwd: String) -> Result<Vec<crate::project::SlashComma
     Ok(crate::project::list_commands(&cwd))
 }
 
+/// Read a file inside the session workspace for the Agent Workspace File Viewer.
+/// Refuses path traversal outside `cwd` and caps content at 256 KiB.
+#[tauri::command]
+pub async fn read_workspace_file(cwd: String, rel_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = std::path::Path::new(&cwd)
+            .canonicalize()
+            .map_err(|e| format!("Invalid workspace path: {e}"))?;
+        let candidate = root
+            .join(&rel_path)
+            .canonicalize()
+            .map_err(|e| format!("Cannot resolve file: {e}"))?;
+        if !candidate.starts_with(&root) {
+            return Err("Access outside workspace is denied.".to_string());
+        }
+        let meta = std::fs::metadata(&candidate).map_err(|e| format!("Stat failed: {e}"))?;
+        if !meta.is_file() {
+            return Err("Target is not a file.".to_string());
+        }
+        let bytes = std::fs::read(&candidate).map_err(|e| format!("Read failed: {e}"))?;
+        let max_bytes = 256 * 1024;
+        let truncated = bytes.len() > max_bytes;
+        let slice = if truncated { &bytes[..max_bytes] } else { &bytes[..] };
+        let mut text = String::from_utf8_lossy(slice).to_string();
+        if truncated {
+            text.push_str("\n\n... [truncated at 256 KiB]");
+        }
+        Ok(text)
+    })
+    .await
+    .map_err(|e| format!("read_workspace_file failed: {e}"))?
+}
+
 /// File suggestions for the composer's `@file` picker.
 #[tauri::command]
 pub async fn suggest_files(cwd: String, query: String) -> Result<Vec<String>, String> {
@@ -212,14 +245,29 @@ pub async fn send_message(
     session.updated_at = crate::models::now_rfc3339();
     store::save_session(&app, &session)?;
 
-    // If a turn is already live in this session, the message is queued: the
-    // running loop reloads history each iteration and picks it up there.
-    // Spawning a second turn would duplicate LLM calls and fight over state.
-    let already_busy = state.busy_sessions.lock().unwrap().contains(&session_id);
-    if !already_busy {
-        // Resolve provider + model
-        let settings = store::load_settings(&app)?;
-        let (cfg, model_name) = resolve_provider_model(&settings, provider, model)?;
+    // Atomically claim the session before spawning so two concurrent
+    // send_message calls cannot start duplicate turns on the same session.
+    let claimed = state
+        .busy_sessions
+        .lock()
+        .unwrap()
+        .insert(session_id.clone());
+    if claimed {
+        // Resolve provider + model; release the claim on error.
+        let settings = match store::load_settings(&app) {
+            Ok(s) => s,
+            Err(e) => {
+                state.busy_sessions.lock().unwrap().remove(&session_id);
+                return Err(e);
+            }
+        };
+        let (cfg, model_name) = match resolve_provider_model(&settings, provider, model) {
+            Ok(pair) => pair,
+            Err(e) => {
+                state.busy_sessions.lock().unwrap().remove(&session_id);
+                return Err(e);
+            }
+        };
 
         // Fresh cancel flag per turn
         let cancel = Arc::new(AtomicBool::new(false));

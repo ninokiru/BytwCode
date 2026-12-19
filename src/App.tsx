@@ -9,6 +9,7 @@ import { UsageModal } from "./components/UsageModal";
 import { UpdateBanner } from "./components/UpdateUI";
 import { Palette } from "./components/Palette";
 import { DiffDrawer } from "./components/DiffDrawer";
+import { AgentWorkspace } from "./components/AgentWorkspace";
 import { Icon } from "./components/Icon";
 
 export default function App() {
@@ -28,7 +29,7 @@ export default function App() {
   const newSession = useStore((s) => s.newSession);
   const openSettings = useStore((s) => s.openSettings);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [diffOpen, setDiffOpen] = useState(false);
+  const [rightPanel, setRightPanel] = useState<"none" | "diff" | "workspace">("none");
 
   useEffect(() => {
     void init();
@@ -86,13 +87,21 @@ export default function App() {
       <div className="main">
         <TopBar
           onOpenPalette={() => setPaletteOpen(true)}
-          diffOpen={diffOpen}
-          onToggleDiff={() => setDiffOpen((v) => !v)}
+          diffOpen={rightPanel === "diff"}
+          onToggleDiff={() => setRightPanel((p) => (p === "diff" ? "none" : "diff"))}
+          workspaceOpen={rightPanel === "workspace"}
+          onToggleWorkspace={() => setRightPanel((p) => (p === "workspace" ? "none" : "workspace"))}
         />
         <UpdateBanner />
         <Chat />
       </div>
-      {diffOpen && <DiffDrawer onClose={() => setDiffOpen(false)} />}
+      {rightPanel === "diff" && <DiffDrawer onClose={() => setRightPanel("none")} />}
+      {rightPanel === "workspace" && (
+        <AgentWorkspace
+          onClose={() => setRightPanel("none")}
+          onOpenDiff={() => setRightPanel("diff")}
+        />
+      )}
       {permissionReq && <PermissionModal />}
       {settingsOpen && <SettingsModal />}
       {usageOpen && <UsageModal />}

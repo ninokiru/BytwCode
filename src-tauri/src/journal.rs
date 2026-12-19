@@ -44,14 +44,37 @@ fn path_for(app: &AppHandle, session_id: &str, tool_use_id: &str) -> Option<std:
 }
 
 fn write_record(path: &std::path::Path, rec: &JournalRecord) {
+    use std::io::Write;
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(raw) = serde_json::to_string(rec) {
-        let tmp = path.with_extension("tmp");
-        if std::fs::write(&tmp, &raw).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            eprintln!("[journal] failed to create dir {}: {e}", parent.display());
+            return;
         }
+    }
+    let raw = match serde_json::to_string(rec) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("[journal] failed to serialize record: {e}");
+            return;
+        }
+    };
+    let tmp = path.with_extension("tmp");
+    let mut f = match std::fs::File::create(&tmp) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("[journal] failed to create temp file {}: {e}", tmp.display());
+            return;
+        }
+    };
+    if let Err(e) = f.write_all(raw.as_bytes()).and_then(|_| f.sync_all()) {
+        eprintln!("[journal] failed to flush temp file {}: {e}", tmp.display());
+        let _ = std::fs::remove_file(&tmp);
+        return;
+    }
+    drop(f);
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        eprintln!("[journal] failed to rename {} -> {}: {e}", tmp.display(), path.display());
+        let _ = std::fs::remove_file(&tmp);
     }
 }
 
