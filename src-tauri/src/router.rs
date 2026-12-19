@@ -30,7 +30,7 @@ impl TaskClass {
 /// Keyword classifier over the request text (EN + VI). Deliberately cheap —
 /// this runs once per turn on the user's message, not on every step.
 pub fn classify(text: &str) -> TaskClass {
-    let t = text.to_ascii_lowercase();
+    let t = text.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
 
     // Architectural / review / complex-refactor work wants a reasoner.
@@ -38,7 +38,7 @@ pub fn classify(text: &str) -> TaskClass {
         "architecture", "kiến trúc", "design", "thiết kế", "plan", "kế hoạch", "roadmap",
         "security", "bảo mật", "audit", "threat", "refactor", "migrate", "nâng cấp",
         "optimize", "tối ưu", "bottleneck", "review", "risk", "trade-off", "tradeoff",
-        "concurrency", "race condition", "thread safety", "threat model", "threat model",
+        "concurrency", "race condition", "thread safety",
     ]) {
         return TaskClass::Reasoning;
     }
@@ -96,3 +96,15 @@ pub const SMART_ADDENDUM: &str =
 on the diff/files you changed to check for bugs and regressions, and a `tester` subagent to run \
 the project's verification (only if the user granted bash). Fix anything they report before \
 summarizing. Keep it proportionate — skip the review pass for trivial single-line changes.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_handles_unicode_vietnamese() {
+        assert_eq!(classify("Kiểm tra BẢO MẬT dự án"), TaskClass::Reasoning);
+        assert_eq!(classify("GIẢI THÍCH hàm này"), TaskClass::Fast);
+        assert_eq!(classify("Sửa lỗi compile"), TaskClass::Code);
+    }
+}

@@ -295,17 +295,35 @@ export function AgentWorkspace({ onClose, onOpenDiff }: Props) {
                   <div className="aw-empty">No matching files</div>
                 ) : (
                   <div className="aw-file-list">
-                    {explorerFiles.map((rel) => (
-                      <button
-                        type="button"
-                        className="aw-file-item aw-file-btn"
-                        key={rel}
-                        title={rel}
-                        onClick={() => void openFile(rel)}
-                      >
-                        <Icon name="file" size={12} />
-                        <span className="aw-mono aw-file-rel">{rel}</span>
-                      </button>
+                    {Object.entries(
+                      explorerFiles.reduce<Record<string, string[]>>((acc, rel) => {
+                        const slash = rel.lastIndexOf("/");
+                        const dir = slash >= 0 ? rel.slice(0, slash) : ".";
+                        (acc[dir] ??= []).push(rel);
+                        return acc;
+                      }, {}),
+                    ).map(([dir, list]) => (
+                      <div className="aw-folder-group" key={dir}>
+                        <div className="aw-folder-label" title={dir}>
+                          <Icon name="folder" size={11} />
+                          <span>{dir}</span>
+                        </div>
+                        {list.map((rel) => {
+                          const name = rel.split("/").pop() ?? rel;
+                          return (
+                            <button
+                              type="button"
+                              className="aw-file-item aw-file-btn aw-tree-file"
+                              key={rel}
+                              title={rel}
+                              onClick={() => void openFile(rel)}
+                            >
+                              <Icon name="file" size={12} />
+                              <span className="aw-mono aw-file-rel">{name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     ))}
                   </div>
                 )}

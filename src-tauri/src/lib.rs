@@ -83,6 +83,7 @@ pub fn run() {
             commands::git_create_branch,
             commands::git_is_repo,
             commands::test_provider,
+            commands::fetch_models,
             commands::resume_turn,
         ])
         .run(tauri::generate_context!())

@@ -44,11 +44,19 @@ const QUICK_PRESETS: QuickPreset[] = [
   { label: "OpenRouter", name: "OpenRouter", kind: "openai", base_url: "https://openrouter.ai/api/v1", api_key: "", models: ["moonshotai/kimi-k2", "z-ai/glm-4.6", "minimax/minimax-m2", "nvidia/llama-3.3-nemotron-super-49b-v1.5", "deepseek/deepseek-r1"] },
   { label: "Groq", name: "Groq", kind: "openai", base_url: "https://api.groq.com/openai/v1", api_key: "", models: ["llama-3.3-70b-versatile", "qwen/qwen3-32b", "openai/gpt-oss-120b"] },
   { label: "Fireworks", name: "Fireworks AI", kind: "openai", base_url: "https://api.fireworks.ai/inference/v1", api_key: "", models: ["accounts/fireworks/models/kimi-k2-instruct", "accounts/fireworks/models/deepseek-v3"] },
-  { label: "Together", name: "Together", kind: "openai", base_url: "https://api.together.xyz/v1", api_key: "", models: [] },
+  { label: "Together", name: "Together", kind: "openai", base_url: "https://api.together.xyz/v1", api_key: "", models: ["deepseek-ai/DeepSeek-V3.1", "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8", "moonshotai/Kimi-K2-Instruct"] },
+  { label: "Cerebras", name: "Cerebras", kind: "openai", base_url: "https://api.cerebras.ai/v1", api_key: "", models: ["qwen-3-coder-480b", "qwen-3-235b-a22b", "llama-3.3-70b"] },
+  { label: "SambaNova", name: "SambaNova", kind: "openai", base_url: "https://api.sambanova.ai/v1", api_key: "", models: ["DeepSeek-V3-0324", "DeepSeek-R1", "Meta-Llama-3.3-70B-Instruct"] },
+  { label: "DeepInfra", name: "DeepInfra", kind: "openai", base_url: "https://api.deepinfra.com/v1/openai", api_key: "", models: ["deepseek-ai/DeepSeek-V3", "moonshotai/Kimi-K2-Instruct", "Qwen/Qwen3-Coder-480B-A35B-Instruct"] },
+  { label: "HuggingFace", name: "HuggingFace Router", kind: "openai", base_url: "https://router.huggingface.co/v1", api_key: "", models: ["moonshotai/Kimi-K2-Instruct", "zai-org/GLM-4.6", "deepseek-ai/DeepSeek-R1"] },
+  { label: "Novita", name: "Novita AI", kind: "openai", base_url: "https://api.novita.ai/v3/openai", api_key: "", models: ["deepseek/deepseek-v3", "moonshotai/kimi-k2-instruct", "minimaxai/minimax-m2"] },
+  { label: "Z.ai", name: "Z.ai (GLM Global)", kind: "openai", base_url: "https://api.z.ai/api/paas/v4", api_key: "", models: ["glm-4.6", "glm-4.5", "glm-4.5-air"] },
   { label: "SiliconFlow", name: "SiliconFlow", kind: "openai", base_url: "https://api.siliconflow.cn/v1", api_key: "", models: ["deepseek-ai/DeepSeek-V3", "Qwen/Qwen3-Coder-30B-A3B-Instruct"] },
   { label: "Ollama", name: "Ollama (local)", kind: "openai", base_url: "http://localhost:11434/v1", api_key: "", models: ["qwen3-coder:30b", "qwen3:8b", "llama3.2", "deepseek-r1:8b"] },
   { label: "LM Studio", name: "LM Studio (local)", kind: "openai", base_url: "http://localhost:1234/v1", api_key: "", models: [] },
   { label: "vLLM", name: "vLLM (local)", kind: "openai", base_url: "http://localhost:8000/v1", api_key: "", models: [] },
+  { label: "llama.cpp", name: "llama.cpp (local)", kind: "openai", base_url: "http://localhost:8080/v1", api_key: "", models: [] },
+  { label: "Jan", name: "Jan (local)", kind: "openai", base_url: "http://localhost:1337/v1", api_key: "", models: [] },
 ];
 
 interface McpDraft {
@@ -182,6 +190,7 @@ export function SettingsModal() {
   const [error, setError] = useState<string | null>(null);
   const [testState, setTestState] = useState<Record<string, string>>({});
   const [testingName, setTestingName] = useState<string | null>(null);
+  const [fetchingIdx, setFetchingIdx] = useState<number | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -228,6 +237,28 @@ export function SettingsModal() {
       setTestState((s) => ({ ...s, [name]: String(e) }));
     } finally {
       setTestingName(null);
+    }
+  };
+
+  const runFetchModels = async (p: ProviderConfig, idx: number) => {
+    const name = p.name.trim() || `provider-${idx}`;
+    setFetchingIdx(idx);
+    try {
+      const ids = await invoke<string[]>("fetch_models", {
+        baseUrl: p.base_url,
+        apiKey: p.api_key,
+        kind: p.kind,
+      });
+      if (ids.length === 0) {
+        setTestState((s) => ({ ...s, [name]: "No models returned by endpoint." }));
+      } else {
+        setModelsRaw((prev) => prev.map((raw, j) => (j === idx ? ids.join(", ") : raw)));
+        setTestState((s) => ({ ...s, [name]: `Fetched ${ids.length} models.` }));
+      }
+    } catch (e) {
+      setTestState((s) => ({ ...s, [name]: String(e) }));
+    } finally {
+      setFetchingIdx(null);
     }
   };
 
@@ -525,6 +556,15 @@ export function SettingsModal() {
                         ]}
                         onChange={(val) => updateProvider(i, { kind: val as ProviderKind })}
                       />
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={fetchingIdx !== null}
+                        title="Fetch models from /models"
+                        onClick={() => void runFetchModels(p, i)}
+                      >
+                        {fetchingIdx === i ? "Fetching..." : "Fetch"}
+                      </button>
                       <button
                         type="button"
                         className="ghost"

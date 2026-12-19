@@ -103,7 +103,7 @@ jobs:
           tagName: ${{ steps.meta.outputs.tag }}
           releaseName: ${{ steps.meta.outputs.name }}
           releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: false
+          releaseDraft: true
           prerelease: true
           # Writes latest.json (updater manifest) into the release assets;
           # NSIS setup.exe is preferred because updater installMode is "passive".

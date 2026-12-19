@@ -19,12 +19,18 @@ pub fn blocked_reason(cmd: &str, blocklist: &[String]) -> Option<String> {
     None
 }
 
-/// Restricted-mode check: the command's first token (the executable) must
-/// match an allowlist entry (case-insensitive). Anything not parseable as a
-/// simple `exe args…` command is rejected — unknown shape, no implicit trust.
+/// Restricted-mode check: rejects shell chaining, subshells, redirections,
+/// and line breaks before matching the leading executable against `allowlist`.
+/// Note: this is a command filter, not a full OS-level sandbox.
 pub fn allowlisted(cmd: &str, allowlist: &[String]) -> bool {
     if allowlist.is_empty() {
         return true;
+    }
+    const FORBIDDEN: &[&str] = &[
+        "&&", "||", ";", "|", "`", "$(", "${", ">", "<", "&", "\n", "\r", "%",
+    ];
+    if FORBIDDEN.iter().any(|tok| cmd.contains(tok)) {
+        return false;
     }
     let exe = cmd
         .split_whitespace()
@@ -32,6 +38,10 @@ pub fn allowlisted(cmd: &str, allowlist: &[String]) -> bool {
         .map(|t| t.trim_matches(|c| c == '"' || c == '\'').to_ascii_lowercase())
         .unwrap_or_default();
     if exe.is_empty() {
+        return false;
+    }
+    // Reject shell interpreters in restricted mode unless explicitly removed from chaining.
+    if matches!(exe.as_str(), "cmd" | "cmd.exe" | "powershell" | "powershell.exe" | "pwsh" | "pwsh.exe" | "sh" | "bash") {
         return false;
     }
     allowlist.iter().any(|a| {
@@ -119,5 +129,29 @@ pub async fn run_command(input: &Value, cwd: &str) -> Result<String, String> {
             ));
             Ok(out)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allowlist_blocks_chaining_and_shells() {
+        let list = vec!["git".to_string(), "npm".to_string(), "cmd".to_string()];
+        assert!(allowlisted("git status", &list));
+        assert!(allowlisted("npm test", &list));
+        assert!(!allowlisted("git status && rm -rf /", &list));
+        assert!(!allowlisted("npm test; whoami", &list));
+        assert!(!allowlisted("git log | cat", &list));
+        assert!(!allowlisted("git status > out.txt", &list));
+        assert!(!allowlisted("cmd /c dir", &list));
+        assert!(!allowlisted("powershell -c ls", &list));
+        assert!(!allowlisted("python script.py", &list));
+    }
+
+    #[test]
+    fn allowlist_empty_allows_all() {
+        assert!(allowlisted("echo hello && ls", &[]));
     }
 }

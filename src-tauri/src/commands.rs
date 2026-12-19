@@ -635,6 +635,59 @@ pub async fn test_provider(app: AppHandle, name: String) -> Result<String, Strin
     Ok(format!("OK · {ms}ms · {model}"))
 }
 
+/// Fetches available model IDs from an OpenAI-compatible `/models` endpoint
+/// (OpenRouter, Ollama, LM Studio, vLLM, NVIDIA Build, Together, etc.).
+#[tauri::command]
+pub async fn fetch_models(
+    base_url: String,
+    api_key: String,
+    kind: String,
+) -> Result<Vec<String>, String> {
+    if kind.eq_ignore_ascii_case("anthropic") {
+        return Ok(vec![
+            "claude-sonnet-4-5".to_string(),
+            "claude-opus-4-1".to_string(),
+            "claude-haiku-4-5".to_string(),
+        ]);
+    }
+    let base = base_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err("Base URL is empty.".to_string());
+    }
+    let url = format!("{base}/models");
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("http client error: {e}"))?;
+    let mut req = client.get(&url);
+    if !api_key.trim().is_empty() {
+        req = req.header("Authorization", format!("Bearer {}", api_key.trim()));
+    }
+    let resp = req.send().await.map_err(|e| format!("request failed: {e}"))?;
+    let status = resp.status();
+    let body = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        return Err(format!(
+            "HTTP {status}: {}",
+            crate::tools::truncate_chars(body.trim(), 240)
+        ));
+    }
+    let v: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| format!("invalid JSON: {e}"))?;
+    let mut ids: Vec<String> = v
+        .get("data")
+        .and_then(|d| d.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|item| item.get("id").and_then(|id| id.as_str()).map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
 /// Tool_use ids from the last assistant message that never received a
 /// tool_result (i.e. the app closed / the turn was killed mid-flight).
 fn pending_tool_ids(session: &Session) -> Vec<String> {
@@ -672,38 +725,88 @@ pub async fn resume_turn(
     model: Option<String>,
     agent: Option<String>,
 ) -> Result<Session, String> {
-    let mut session =
-        store::load_session(&app, &session_id)?.ok_or_else(|| "session not found".to_string())?;
+    // Atomically claim the session so resume cannot race with a live turn.
+    let claimed = state
+        .busy_sessions
+        .lock()
+        .unwrap()
+        .insert(session_id.clone());
+    if !claimed {
+        return Err("Session is already running a turn.".to_string());
+    }
+    let release = || {
+        state.busy_sessions.lock().unwrap().remove(&session_id);
+    };
+
+    let mut session = match store::load_session(&app, &session_id) {
+        Ok(Some(s)) => s,
+        Ok(None) => {
+            release();
+            return Err("session not found".to_string());
+        }
+        Err(e) => {
+            release();
+            return Err(e);
+        }
+    };
     let pending = pending_tool_ids(&session);
     if pending.is_empty() {
+        release();
         return Err("Nothing to resume — the last turn finished cleanly.".to_string());
     }
-    // Execution journal: a tool that STARTED but never persisted a result has
-    // an unknown outcome — it may have already executed (commit, publish,
-    // delete…). Tell the model to verify before repeating instead of blindly
-    // re-running the side effect.
+    // Execution journal:
+    // - Completed: recover the persisted result verbatim (never re-run side effects).
+    // - Started: outcome is unknown — warn the model to verify before repeating.
+    // - Missing: interrupted before execution started — safe to re-run.
     let blocks = pending
         .into_iter()
         .map(|tool_use_id| {
-            let content = match crate::journal::status(&app, &session_id, &tool_use_id) {
+            let (content, is_error) = match crate::journal::status(&app, &session_id, &tool_use_id) {
+                Some(rec) if rec.status == crate::journal::JournalStatus::Completed => {
+                    let note = if rec.result.is_empty() {
+                        "[recovered completed tool result from journal — tool already ran; do not re-run]".to_string()
+                    } else {
+                        rec.result
+                    };
+                    (note, rec.is_error)
+                }
                 Some(rec) if rec.status == crate::journal::JournalStatus::Started => {
-                    match crate::tools::side_effect_class(&rec.tool) {
+                    let msg = match crate::tools::side_effect_class(&rec.tool) {
                         "external" => "[turn was interrupted while this EXTERNAL tool was running — its outcome is UNKNOWN and it may have already executed (side effects are NOT undoable). Do NOT blindly re-run it: verify the effect first (read files, git status, output) and only repeat it if verification shows it did not happen.]".to_string(),
                         "reversible" => "[turn was interrupted while this file-mutating tool was running — its outcome is UNKNOWN. Verify with read/glob what actually landed; if wrong, a checkpoint restore can undo it (UI ⏪), then re-apply correctly.]".to_string(),
                         _ => "[turn was interrupted while this tool was running]. Re-run it if still needed.".to_string(),
-                    }
+                    };
+                    (msg, true)
                 }
-                _ => "[turn was interrupted before this tool ran]. If it is still needed, re-run it; otherwise continue.".to_string(),
+                _ => (
+                    "[turn was interrupted before this tool ran]. If it is still needed, re-run it; otherwise continue.".to_string(),
+                    true,
+                ),
             };
-            Block::ToolResult { tool_use_id, content, is_error: true }
+            Block::ToolResult { tool_use_id, content, is_error }
         })
         .collect();
     session.messages.push(Message::new(Role::User, blocks));
     session.updated_at = crate::models::now_rfc3339();
-    store::save_session(&app, &session)?;
+    if let Err(e) = store::save_session(&app, &session) {
+        release();
+        return Err(e);
+    }
 
-    let settings = store::load_settings(&app)?;
-    let (cfg, model_name) = resolve_provider_model(&settings, provider, model)?;
+    let settings = match store::load_settings(&app) {
+        Ok(s) => s,
+        Err(e) => {
+            release();
+            return Err(e);
+        }
+    };
+    let (cfg, model_name) = match resolve_provider_model(&settings, provider, model) {
+        Ok(pair) => pair,
+        Err(e) => {
+            release();
+            return Err(e);
+        }
+    };
     let cancel = Arc::new(AtomicBool::new(false));
     state
         .cancels

@@ -18,10 +18,20 @@ fn emit(app: &AppHandle, event: &str, payload: Value) {
     let _ = app.emit(event, payload);
 }
 
-/// True when messages were appended to the session after the in-memory
-/// snapshot was taken (a user queued a message while the turn was streaming).
-/// The turn loop picks queued messages up instead of going idle.
-fn has_queued(app: &AppHandle, sid: &str, snapshot_len: usize) -> bool {
+/// True when messages are queued in memory OR appended to the session on disk
+/// after the in-memory snapshot was taken. The turn loop picks queued messages
+/// up instead of going idle.
+fn has_queued(app: &AppHandle, state: &AppState, sid: &str, snapshot_len: usize) -> bool {
+    let mem_queued = state
+        .pending_messages
+        .lock()
+        .unwrap()
+        .get(sid)
+        .map(|q| !q.is_empty())
+        .unwrap_or(false);
+    if mem_queued {
+        return true;
+    }
     store::load_session(app, sid)
         .ok()
         .flatten()
@@ -1438,7 +1448,7 @@ pub async fn run_turn(
             });
         }
         if blocks.is_empty() {
-            if has_queued(&app, &sid, session.messages.len()) {
+            if has_queued(&app, &state, &sid, session.messages.len()) {
                 continue;
             }
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
@@ -1457,7 +1467,7 @@ pub async fn run_turn(
 
         // 5. Execute tool calls
         if outcome.tool_calls.is_empty() {
-            if has_queued(&app, &sid, session.messages.len()) {
+            if has_queued(&app, &state, &sid, session.messages.len()) {
                 continue;
             }
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
