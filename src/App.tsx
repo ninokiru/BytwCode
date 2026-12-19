@@ -30,6 +30,28 @@ export default function App() {
   const openSettings = useStore((s) => s.openSettings);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [rightPanel, setRightPanel] = useState<"none" | "diff" | "workspace">("none");
+  const [panelWidth, setPanelWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("bytw_right_panel_w") || "340");
+    return Number.isFinite(saved) ? Math.min(680, Math.max(260, saved)) : 340;
+  });
+
+  const startResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = panelWidth;
+    let latest = startW;
+    const onMove = (ev: MouseEvent) => {
+      latest = Math.min(680, Math.max(260, startW + (startX - ev.clientX)));
+      setPanelWidth(latest);
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      localStorage.setItem("bytw_right_panel_w", String(latest));
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   useEffect(() => {
     void init();
@@ -95,12 +117,26 @@ export default function App() {
         <UpdateBanner />
         <Chat />
       </div>
-      {rightPanel === "diff" && <DiffDrawer onClose={() => setRightPanel("none")} />}
-      {rightPanel === "workspace" && (
-        <AgentWorkspace
-          onClose={() => setRightPanel("none")}
-          onOpenDiff={() => setRightPanel("diff")}
-        />
+      {rightPanel !== "none" && (
+        <div
+          className="right-panel-shell"
+          style={{ width: `${panelWidth}px` }}
+        >
+          <div
+            className="panel-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize panel"
+            onMouseDown={startResize}
+          />
+          {rightPanel === "diff" && <DiffDrawer onClose={() => setRightPanel("none")} />}
+          {rightPanel === "workspace" && (
+            <AgentWorkspace
+              onClose={() => setRightPanel("none")}
+              onOpenDiff={() => setRightPanel("diff")}
+            />
+          )}
+        </div>
       )}
       {permissionReq && <PermissionModal />}
       {settingsOpen && <SettingsModal />}

@@ -370,13 +370,26 @@ export function TopBar({
       <div className="topbar-right">
         {usage && (usage.prompt_tokens > 0 || usage.completion_tokens > 0) && (() => {
           const ctxLimit = settings?.context_limit || 128000;
-          const pct = Math.min(100, Math.round((usage.prompt_tokens / ctxLimit) * 100));
+          // Estimate current context window from actual messages (not cumulative session prompt_tokens).
+          let estChars = 0;
+          let estImages = 0;
+          for (const m of data?.session.messages ?? []) {
+            for (const b of m.blocks) {
+              if (b.type === "text") estChars += b.text.length;
+              else if (b.type === "thinking") estChars += b.thinking.length;
+              else if (b.type === "tool_result") estChars += b.content.length;
+              else if (b.type === "tool_use") estChars += JSON.stringify(b.input ?? "").length + b.name.length;
+              else if (b.type === "image") estImages += 1;
+            }
+          }
+          const estCtx = Math.round(estChars / 3.5) + estImages * 1600;
+          const pct = Math.min(100, Math.round((estCtx / ctxLimit) * 100));
           const level = pct >= 90 ? "high" : pct >= 70 ? "warn" : "ok";
           return (
             <button
               type="button"
               className="usage-chip"
-              title={`${fmtTokens(usage.prompt_tokens)} in / ${fmtTokens(usage.completion_tokens)} out · ~${fmtCost(usage.cost_usd)} · Context ${pct}% (${fmtTokens(ctxLimit)} max)`}
+              title={`Total: ${fmtTokens(usage.prompt_tokens)} in / ${fmtTokens(usage.completion_tokens)} out · ~${fmtCost(usage.cost_usd)} | Est. context: ~${fmtTokens(estCtx)} / ${fmtTokens(ctxLimit)} (${pct}%)`}
               onClick={openUsage}
             >
               <span className={`ctx-bar ${level}`} aria-hidden="true">

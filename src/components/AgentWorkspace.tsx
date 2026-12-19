@@ -1,9 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "./Icon";
 import { useStore, useT, showError } from "../store";
 import { fmtTokens, fmtCost } from "../utils/format";
 import type { CheckpointMeta } from "../types";
+
+function isSafePreviewUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== "http:") return false;
+    if (u.hostname !== "localhost" && u.hostname !== "127.0.0.1") return false;
+    if (u.port) {
+      const p = Number(u.port);
+      if (!Number.isInteger(p) || p < 1 || p > 65535) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 interface Props {
   onClose: () => void;
@@ -36,32 +51,37 @@ export function AgentWorkspace({ onClose, onOpenDiff }: Props) {
   const [fileContent, setFileContent] = useState("");
   const [fileLoading, setFileLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const fileReqRef = useRef(0);
+  const explorerReqRef = useRef(0);
+  const cpReqRef = useRef(0);
 
   const openFile = async (rel: string) => {
     if (!cwd) return;
+    const reqId = ++fileReqRef.current;
     setViewingFile(rel);
     setFileLoading(true);
     setFileContent("");
     try {
       const content = await invoke<string>("read_workspace_file", { cwd, relPath: rel });
-      setFileContent(content);
+      if (fileReqRef.current === reqId) setFileContent(content);
     } catch (e) {
-      setFileContent(String(e));
+      if (fileReqRef.current === reqId) setFileContent(String(e));
     } finally {
-      setFileLoading(false);
+      if (fileReqRef.current === reqId) setFileLoading(false);
     }
   };
 
   const loadCheckpoints = async () => {
+    const reqId = ++cpReqRef.current;
     if (!activeId) {
       setCheckpoints([]);
       return;
     }
     try {
       const list = await invoke<CheckpointMeta[]>("list_checkpoints", { sessionId: activeId });
-      setCheckpoints(list);
+      if (cpReqRef.current === reqId) setCheckpoints(list);
     } catch {
-      setCheckpoints([]);
+      if (cpReqRef.current === reqId) setCheckpoints([]);
     }
   };
 
@@ -85,13 +105,26 @@ export function AgentWorkspace({ onClose, onOpenDiff }: Props) {
   const grants = data?.session.grants ?? [];
   const usage = data?.session.usage;
   const ctxLimit = settings?.context_limit || 128000;
-  const ctxPct = usage ? Math.min(100, Math.round((usage.prompt_tokens / ctxLimit) * 100)) : 0;
+  let estChars = 0;
+  let estImages = 0;
+  for (const m of data?.session.messages ?? []) {
+    for (const b of m.blocks) {
+      if (b.type === "text") estChars += b.text.length;
+      else if (b.type === "thinking") estChars += b.thinking.length;
+      else if (b.type === "tool_result") estChars += b.content.length;
+      else if (b.type === "tool_use") estChars += JSON.stringify(b.input ?? "").length + b.name.length;
+      else if (b.type === "image") estImages += 1;
+    }
+  }
+  const estCtx = Math.round(estChars / 3.5) + estImages * 1600;
+  const ctxPct = Math.min(100, Math.round((estCtx / ctxLimit) * 100));
 
   const cwd = data?.session.cwd ?? "";
   const folder = cwd ? cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() : "—";
   const status = data?.status ?? "idle";
 
   const loadExplorer = async (q: string) => {
+    const reqId = ++explorerReqRef.current;
     if (!cwd) {
       setExplorerFiles([]);
       return;
@@ -99,11 +132,11 @@ export function AgentWorkspace({ onClose, onOpenDiff }: Props) {
     setExplorerLoading(true);
     try {
       const list = await invoke<string[]>("suggest_files", { cwd, query: q });
-      setExplorerFiles(list);
+      if (explorerReqRef.current === reqId) setExplorerFiles(list);
     } catch {
-      setExplorerFiles([]);
+      if (explorerReqRef.current === reqId) setExplorerFiles([]);
     } finally {
-      setExplorerLoading(false);
+      if (explorerReqRef.current === reqId) setExplorerLoading(false);
     }
   };
 
@@ -133,7 +166,7 @@ export function AgentWorkspace({ onClose, onOpenDiff }: Props) {
             className={tab === "agents" ? "active" : ""}
             onClick={() => setTab("agents")}
           >
-            Agents
+            Sessions
           </button>
           <button
             type="button"
@@ -215,10 +248,15 @@ export function AgentWorkspace({ onClose, onOpenDiff }: Props) {
                     type="button"
                     className="icon-btn small"
                     title="Copy"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(fileContent);
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 1500);
+                    onClick={async () => {
+                      try {
+                        if (!navigator.clipboard) throw new Error("Clipboard unavailable");
+                        await navigator.clipboard.writeText(fileContent);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 1500);
+                      } catch {
+                        showError("Failed to copy to clipboard.");
+                      }
                     }}
                   >
                     <Icon name={copied ? "check" : "copy"} size={12} />
@@ -227,7 +265,14 @@ export function AgentWorkspace({ onClose, onOpenDiff }: Props) {
                 {fileLoading ? (
                   <div className="aw-empty">Reading file...</div>
                 ) : (
-                  <pre className="aw-viewer-code">{fileContent}</pre>
+                  <div className="aw-viewer-code aw-viewer-numbered">
+                    {fileContent.split("\n").map((line, i) => (
+                      <div className="aw-code-row" key={i}>
+                        <span className="aw-line-num">{i + 1}</span>
+                        <span className="aw-line-text">{line || " "}</span>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </>
             ) : (
@@ -286,13 +331,19 @@ export function AgentWorkspace({ onClose, onOpenDiff }: Props) {
                 <Icon name="refresh" size={13} />
               </button>
             </div>
-            <iframe
-              key={previewKey}
-              src={previewUrl}
-              title="Browser Preview"
-              className="aw-preview-frame"
-              sandbox="allow-scripts allow-same-origin allow-forms"
-            />
+            {isSafePreviewUrl(previewUrl) ? (
+              <iframe
+                key={previewKey}
+                src={previewUrl.trim()}
+                title="Browser Preview"
+                className="aw-preview-frame"
+                sandbox="allow-scripts allow-same-origin allow-forms"
+              />
+            ) : (
+              <div className="aw-empty">
+                Only local preview URLs are allowed (http://localhost or http://127.0.0.1 with optional valid port).
+              </div>
+            )}
           </section>
         )}
 
@@ -330,8 +381,8 @@ export function AgentWorkspace({ onClose, onOpenDiff }: Props) {
           {usage && (
             <div className="aw-ctx-wrap">
               <div className="aw-ctx-meta">
-                <span>Context {ctxPct}%</span>
-                <span className="aw-mono">{fmtTokens(usage.prompt_tokens)} / {fmtTokens(ctxLimit)} · {fmtCost(usage.cost_usd)}</span>
+                <span>Est. context {ctxPct}%</span>
+                <span className="aw-mono">~{fmtTokens(estCtx)} / {fmtTokens(ctxLimit)} · {fmtCost(usage.cost_usd)}</span>
               </div>
               <div className="aw-bar">
                 <div

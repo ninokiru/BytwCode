@@ -43,54 +43,51 @@ fn path_for(app: &AppHandle, session_id: &str, tool_use_id: &str) -> Option<std:
     dir(app, session_id).map(|d| d.join(format!("{safe}.json")))
 }
 
-fn write_record(path: &std::path::Path, rec: &JournalRecord) {
+fn write_record(path: &std::path::Path, rec: &JournalRecord) -> Result<(), String> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
-        if let Err(e) = std::fs::create_dir_all(parent) {
-            eprintln!("[journal] failed to create dir {}: {e}", parent.display());
-            return;
-        }
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("journal mkdir failed ({}): {e}", parent.display()))?;
     }
-    let raw = match serde_json::to_string(rec) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("[journal] failed to serialize record: {e}");
-            return;
-        }
-    };
+    let raw = serde_json::to_string(rec)
+        .map_err(|e| format!("journal serialize failed: {e}"))?;
     let tmp = path.with_extension("tmp");
-    let mut f = match std::fs::File::create(&tmp) {
-        Ok(f) => f,
-        Err(e) => {
-            eprintln!("[journal] failed to create temp file {}: {e}", tmp.display());
-            return;
-        }
-    };
+    let mut f = std::fs::File::create(&tmp)
+        .map_err(|e| format!("journal create tmp failed ({}): {e}", tmp.display()))?;
     if let Err(e) = f.write_all(raw.as_bytes()).and_then(|_| f.sync_all()) {
-        eprintln!("[journal] failed to flush temp file {}: {e}", tmp.display());
         let _ = std::fs::remove_file(&tmp);
-        return;
+        return Err(format!("journal write/sync failed ({}): {e}", tmp.display()));
     }
     drop(f);
     if let Err(e) = std::fs::rename(&tmp, path) {
-        eprintln!("[journal] failed to rename {} -> {}: {e}", tmp.display(), path.display());
         let _ = std::fs::remove_file(&tmp);
+        return Err(format!(
+            "journal rename failed ({} -> {}): {e}",
+            tmp.display(),
+            path.display()
+        ));
     }
+    Ok(())
 }
 
 /// Marks a tool call as started (persisted BEFORE execution).
-pub fn mark_started(app: &AppHandle, session_id: &str, tool_use_id: &str, tool: &str) {
-    if let Some(p) = path_for(app, session_id, tool_use_id) {
-        write_record(
-            &p,
-            &JournalRecord {
-                status: JournalStatus::Started,
-                tool: tool.to_string(),
-                result: String::new(),
-                is_error: false,
-            },
-        );
-    }
+pub fn mark_started(
+    app: &AppHandle,
+    session_id: &str,
+    tool_use_id: &str,
+    tool: &str,
+) -> Result<(), String> {
+    let p = path_for(app, session_id, tool_use_id)
+        .ok_or_else(|| "journal path unavailable (app_data_dir)".to_string())?;
+    write_record(
+        &p,
+        &JournalRecord {
+            status: JournalStatus::Started,
+            tool: tool.to_string(),
+            result: String::new(),
+            is_error: false,
+        },
+    )
 }
 
 /// Updates the record with the captured result (persisted before the model
@@ -102,18 +99,18 @@ pub fn mark_completed(
     tool: &str,
     result: &str,
     is_error: bool,
-) {
-    if let Some(p) = path_for(app, session_id, tool_use_id) {
-        write_record(
-            &p,
-            &JournalRecord {
-                status: JournalStatus::Completed,
-                tool: tool.to_string(),
-                result: crate::tools::truncate_chars(result, 8_000),
-                is_error,
-            },
-        );
-    }
+) -> Result<(), String> {
+    let p = path_for(app, session_id, tool_use_id)
+        .ok_or_else(|| "journal path unavailable (app_data_dir)".to_string())?;
+    write_record(
+        &p,
+        &JournalRecord {
+            status: JournalStatus::Completed,
+            tool: tool.to_string(),
+            result: crate::tools::truncate_chars(result, 8_000),
+            is_error,
+        },
+    )
 }
 
 /// Reads the journal status for a tool call, if any.

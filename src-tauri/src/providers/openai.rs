@@ -56,6 +56,7 @@ fn message_to_json(m: &Message) -> Vec<Value> {
         }
         crate::models::Role::Assistant => {
             let mut content = String::new();
+            let mut reasoning = String::new();
             let mut tool_calls: Vec<Value> = Vec::new();
             for b in &m.blocks {
                 match b {
@@ -65,6 +66,12 @@ fn message_to_json(m: &Message) -> Vec<Value> {
                         }
                         content.push_str(text);
                     }
+                    Block::Thinking { thinking, .. } => {
+                        if !reasoning.is_empty() {
+                            reasoning.push('\n');
+                        }
+                        reasoning.push_str(thinking);
+                    }
                     Block::ToolUse { id, name, input } => {
                         tool_calls.push(json!({
                             "id": id,
@@ -72,17 +79,23 @@ fn message_to_json(m: &Message) -> Vec<Value> {
                             "function": { "name": name, "arguments": input.to_string() },
                         }));
                     }
-                    // Reasoning text is provider-private; never replayed to OpenAI-compatible APIs.
-                    Block::ToolResult { .. } | Block::Thinking { .. } | Block::Image { .. } => {}
+                    Block::ToolResult { .. } | Block::Image { .. } => {}
                 }
             }
             let mut obj = Map::new();
             obj.insert("role".into(), json!("assistant"));
             if !content.is_empty() {
                 obj.insert("content".into(), json!(content));
+            } else if !tool_calls.is_empty() {
+                // Strict OpenAI-compatible gateways (GLM, Nemotron, Ollama) require explicit null.
+                obj.insert("content".into(), Value::Null);
             }
             if !tool_calls.is_empty() {
                 obj.insert("tool_calls".into(), json!(tool_calls));
+                // Kimi K2 / DeepSeek / GLM thinking APIs require reasoning_content on tool-call turns.
+                if !reasoning.is_empty() {
+                    obj.insert("reasoning_content".into(), json!(reasoning));
+                }
             }
             out.push(Value::Object(obj));
         }
@@ -261,10 +274,8 @@ pub async fn stream(
                     }
                 }
             }
-            if choice["finish_reason"].as_str().is_some() {
-                tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;
-                return Ok(());
-            }
+            // Don't exit early on finish_reason; wait for [DONE] or EOF so trailing
+            // metadata/usage chunks from OpenAI-compatible providers are not dropped.
         }
     }
     tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;

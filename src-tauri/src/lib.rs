@@ -29,6 +29,10 @@ pub struct AppState {
     /// tool refuses paths held by a different live session (conflict
     /// detection for parallel agents on one workspace).
     pub file_locks: Mutex<HashMap<String, String>>,
+    /// Inbound user messages submitted while a turn is already running on a
+    /// session. Drained by the live turn loop before each model call so
+    /// concurrent saves can never overwrite each other.
+    pub pending_messages: Mutex<HashMap<String, Vec<models::Message>>>,
 }
 
 impl AppState {
@@ -38,6 +42,7 @@ impl AppState {
             cancels: Mutex::new(HashMap::new()),
             busy_sessions: Mutex::new(std::collections::HashSet::new()),
             file_locks: Mutex::new(HashMap::new()),
+            pending_messages: Mutex::new(HashMap::new()),
         }
     }
 }

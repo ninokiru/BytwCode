@@ -132,10 +132,19 @@ pub async fn read_workspace_file(cwd: String, rel_path: String) -> Result<String
         if !meta.is_file() {
             return Err("Target is not a file.".to_string());
         }
-        let bytes = std::fs::read(&candidate).map_err(|e| format!("Read failed: {e}"))?;
-        let max_bytes = 256 * 1024;
+        use std::io::Read;
+        let max_bytes: usize = 256 * 1024;
+        let mut f = std::fs::File::open(&candidate).map_err(|e| format!("Open failed: {e}"))?;
+        let mut bytes = Vec::new();
+        f.by_ref()
+            .take((max_bytes + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("Read failed: {e}"))?;
         let truncated = bytes.len() > max_bytes;
         let slice = if truncated { &bytes[..max_bytes] } else { &bytes[..] };
+        if slice.contains(&0) {
+            return Err("Binary file cannot be previewed as text.".to_string());
+        }
         let mut text = String::from_utf8_lossy(slice).to_string();
         if truncated {
             text.push_str("\n\n... [truncated at 256 KiB]");
@@ -232,6 +241,27 @@ pub async fn send_message(
         }
     }
     let msg = Message::new(Role::User, blocks);
+
+    // Atomically claim the session. If a turn is already live, buffer the
+    // message in `pending_messages` instead of saving onto a stale snapshot;
+    // the running turn loop drains the queue before its next model call.
+    let claimed = state
+        .busy_sessions
+        .lock()
+        .unwrap()
+        .insert(session_id.clone());
+    if !claimed {
+        state
+            .pending_messages
+            .lock()
+            .unwrap()
+            .entry(session_id.clone())
+            .or_default()
+            .push(msg.clone());
+        session.messages.push(msg);
+        return Ok(session);
+    }
+
     session.messages.push(msg);
     if session.title == "New chat" {
         let first = effective
@@ -243,50 +273,44 @@ pub async fn send_message(
         }
     }
     session.updated_at = crate::models::now_rfc3339();
-    store::save_session(&app, &session)?;
+    if let Err(e) = store::save_session(&app, &session) {
+        state.busy_sessions.lock().unwrap().remove(&session_id);
+        return Err(e);
+    }
 
-    // Atomically claim the session before spawning so two concurrent
-    // send_message calls cannot start duplicate turns on the same session.
-    let claimed = state
-        .busy_sessions
+    // Resolve provider + model; release the claim on error.
+    let settings = match store::load_settings(&app) {
+        Ok(s) => s,
+        Err(e) => {
+            state.busy_sessions.lock().unwrap().remove(&session_id);
+            return Err(e);
+        }
+    };
+    let (cfg, model_name) = match resolve_provider_model(&settings, provider, model) {
+        Ok(pair) => pair,
+        Err(e) => {
+            state.busy_sessions.lock().unwrap().remove(&session_id);
+            return Err(e);
+        }
+    };
+
+    // Fresh cancel flag per turn
+    let cancel = Arc::new(AtomicBool::new(false));
+    state
+        .cancels
         .lock()
         .unwrap()
-        .insert(session_id.clone());
-    if claimed {
-        // Resolve provider + model; release the claim on error.
-        let settings = match store::load_settings(&app) {
-            Ok(s) => s,
-            Err(e) => {
-                state.busy_sessions.lock().unwrap().remove(&session_id);
-                return Err(e);
-            }
-        };
-        let (cfg, model_name) = match resolve_provider_model(&settings, provider, model) {
-            Ok(pair) => pair,
-            Err(e) => {
-                state.busy_sessions.lock().unwrap().remove(&session_id);
-                return Err(e);
-            }
-        };
+        .insert(session_id.clone(), cancel.clone());
 
-        // Fresh cancel flag per turn
-        let cancel = Arc::new(AtomicBool::new(false));
-        state
-            .cancels
-            .lock()
-            .unwrap()
-            .insert(session_id.clone(), cancel.clone());
+    // Primary agent profile driving this turn (unknown -> "build").
+    let agent_name = crate::agents::primary(&agent.unwrap_or_default()).name.to_string();
 
-        // Primary agent profile driving this turn (unknown -> "build").
-        let agent_name = crate::agents::primary(&agent.unwrap_or_default()).name.to_string();
-
-        let app2 = app.clone();
-        let sid = session_id.clone();
-        let st = state.inner().clone();
-        tauri::async_runtime::spawn(async move {
-            agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel).await;
-        });
-    }
+    let app2 = app.clone();
+    let sid = session_id.clone();
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel).await;
+    });
 
     Ok(session)
 }

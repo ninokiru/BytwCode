@@ -1071,18 +1071,24 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
                 }
                 let output = if let Some(content) = gate_error {
                     Err(content)
+                } else if let Err(je) =
+                    crate::journal::mark_started(&parent.app, &parent.sid, &tid, &tname)
+                {
+                    Err(format!("Refusing to run tool (journal write failed): {je}"))
                 } else {
-                    crate::journal::mark_started(&parent.app, &parent.sid, &tid, &tname);
                     // Box::pin breaks the exec_tool ↔ run_task async recursion
                     // (run_task dispatches gated tools back through exec_tool).
                     let out = Box::pin(exec_tool(&task_ctx, &tid, &tname, &tinput)).await;
-                    match &out {
+                    let jres = match &out {
                         Ok(s) => crate::journal::mark_completed(
                             &parent.app, &parent.sid, &tid, &tname, s, false,
                         ),
                         Err(e) => crate::journal::mark_completed(
                             &parent.app, &parent.sid, &tid, &tname, e, true,
                         ),
+                    };
+                    if let Err(je) = jres {
+                        eprintln!("[journal] mark_completed failed for {tid}: {je}");
                     }
                     out
                 };
@@ -1225,6 +1231,18 @@ pub async fn run_turn(
             emit(&app, "agent://status", json!({ "session": sid, "state": "error" }));
             return;
         };
+        // Drain any messages queued while the previous step was running.
+        let queued: Vec<Message> = state
+            .pending_messages
+            .lock()
+            .unwrap()
+            .remove(&sid)
+            .unwrap_or_default();
+        if !queued.is_empty() {
+            session.messages.extend(queued);
+            session.updated_at = crate::models::now_rfc3339();
+            let _ = store::save_session(&app, &session);
+        }
         let cwd = session.cwd.clone();
         let mut system = with_project_rules(system_prompt(&cwd, agent_def), &cwd);
         if settings.router_mode == "smart" {
@@ -1561,18 +1579,25 @@ pub async fn run_turn(
                     }
                     if let Some(content) = checkpoint_error {
                         Err(content)
+                    } else if let Err(je) =
+                        crate::journal::mark_started(&app, &sid, &tid, &tname)
+                    {
+                        unlock_paths(&state, &sid, &mutation_paths);
+                        Err(format!("Refusing to run tool (journal write failed): {je}"))
                     } else {
                         // Durable journal: started BEFORE execution, completed
                         // with the result BEFORE the model step continues.
-                        crate::journal::mark_started(&app, &sid, &tid, &tname);
                         let out = exec_tool(&exec_ctx, &tid, &tname, &tinput).await;
-                        match &out {
+                        let jres = match &out {
                             Ok(s) => {
                                 crate::journal::mark_completed(&app, &sid, &tid, &tname, s, false)
                             }
                             Err(e) => {
                                 crate::journal::mark_completed(&app, &sid, &tid, &tname, e, true)
                             }
+                        };
+                        if let Err(je) = jres {
+                            eprintln!("[journal] mark_completed failed for {tid}: {je}");
                         }
                         unlock_paths(&state, &sid, &mutation_paths);
                         out
@@ -1647,16 +1672,25 @@ pub async fn run_turn(
                         "agent://tool-start",
                         json!({ "session": ctx.sid, "id": tid, "name": tname, "input": tinput }),
                     );
-                    crate::journal::mark_started(&ctx.app, &ctx.sid, &tid, &tname);
-                    let output = exec_tool(&ctx, &tid, &tname, &tinput).await;
-                    match &output {
-                        Ok(s) => {
-                            crate::journal::mark_completed(&ctx.app, &ctx.sid, &tid, &tname, s, false)
+                    let output = if let Err(je) =
+                        crate::journal::mark_started(&ctx.app, &ctx.sid, &tid, &tname)
+                    {
+                        Err(format!("Refusing to run tool (journal write failed): {je}"))
+                    } else {
+                        let out = exec_tool(&ctx, &tid, &tname, &tinput).await;
+                        let jres = match &out {
+                            Ok(s) => {
+                                crate::journal::mark_completed(&ctx.app, &ctx.sid, &tid, &tname, s, false)
+                            }
+                            Err(e) => {
+                                crate::journal::mark_completed(&ctx.app, &ctx.sid, &tid, &tname, e, true)
+                            }
+                        };
+                        if let Err(je) = jres {
+                            eprintln!("[journal] mark_completed failed for {tid}: {je}");
                         }
-                        Err(e) => {
-                            crate::journal::mark_completed(&ctx.app, &ctx.sid, &tid, &tname, e, true)
-                        }
-                    }
+                        out
+                    };
                     let is_error = output.is_err();
                     let content = match output {
                         Ok(s) => artifact_output(&ctx.app, &ctx.sid, &tid, s),
