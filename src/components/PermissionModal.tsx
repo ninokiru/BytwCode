@@ -1,4 +1,5 @@
 import { useStore, useT } from "../store";
+import { Icon } from "./Icon";
 
 export function PermissionModal() {
   const t = useT();
@@ -15,8 +16,12 @@ export function PermissionModal() {
 
   return (
     <div className="overlay">
-      <div className="modal perm-modal">
-        <div className="modal-title">{t.permTitle}</div>
+      <div className="modal perm-modal" role="dialog" aria-modal="true">
+        <div className="modal-head">
+          <div className="modal-title perm-head-warn">
+            <Icon name="shield" size={17} /> {t.permTitle}
+          </div>
+        </div>
         <div className="perm-tool">
           <span className="tool-name">{req.tool}</span>
         </div>
@@ -30,11 +35,12 @@ export function PermissionModal() {
         <div className="tool-label">{t.input}</div>
         <pre className="perm-input">{JSON.stringify(req.input, null, 2)}</pre>
         <div className="modal-actions">
-          <button className="ghost" onClick={() => respondPermission(false, false)}>
+          <button type="button" className="ghost" onClick={() => respondPermission(false, false)}>
             {t.deny}
           </button>
           {scoped && (
             <button
+              type="button"
               className="secondary"
               title={scoped}
               onClick={() => respondPermission(true, true, true)}
@@ -43,13 +49,14 @@ export function PermissionModal() {
             </button>
           )}
           <button
+            type="button"
             className="secondary"
             title={t.permWarnWide}
             onClick={() => respondPermission(true, true)}
           >
             {t.permAlwaysWide}
           </button>
-          <button className="primary" onClick={() => respondPermission(true, false)}>
+          <button type="button" className="primary" onClick={() => respondPermission(true, false)}>
             {t.permOnce}
           </button>
         </div>

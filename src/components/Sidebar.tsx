@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useStore, useT } from "../store";
 import { Icon } from "./Icon";
 import { Mark } from "./Mark";
@@ -7,71 +7,207 @@ export function Sidebar() {
   const t = useT();
   const sessions = useStore((s) => s.sessions);
   const activeId = useStore((s) => s.activeId);
+  const starredIds = useStore((s) => s.starredIds);
+  const toggleStar = useStore((s) => s.toggleStar);
   const selectSession = useStore((s) => s.selectSession);
   const newSession = useStore((s) => s.newSession);
   const removeSession = useStore((s) => s.removeSession);
+  const renameSession = useStore((s) => s.renameSession);
   const openSettings = useStore((s) => s.openSettings);
   const lang = useStore((s) => s.lang);
   const toggleLang = useStore((s) => s.toggleLang);
   const theme = useStore((s) => s.theme);
   const toggleTheme = useStore((s) => s.toggleTheme);
+  const toggleSidebar = useStore((s) => s.toggleSidebar);
+
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [search, setSearch] = useState("");
+  const [onlyStarred, setOnlyStarred] = useState(false);
+  const editInputRef = useRef<HTMLInputElement>(null);
+
+  const starredSet = useMemo(() => new Set(starredIds), [starredIds]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = sessions.filter((s) => {
+      if (onlyStarred && !starredSet.has(s.id)) return false;
+      if (!q) return true;
+      return s.title.toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q);
+    });
+    // Float starred sessions to the top while preserving original recency order.
+    return [...list].sort((a, b) => Number(starredSet.has(b.id)) - Number(starredSet.has(a.id)));
+  }, [sessions, search, onlyStarred, starredSet]);
+
+  const startRename = (id: string, current: string) => {
+    setEditingId(id);
+    setEditTitle(current);
+    requestAnimationFrame(() => editInputRef.current?.select());
+  };
+
+  const commitRename = () => {
+    if (editingId && editTitle.trim()) {
+      void renameSession(editingId, editTitle.trim());
+    }
+    setEditingId(null);
+  };
 
   return (
     <aside className="sidebar">
-      <div className="sidebar-brand">
-        <Mark className="brand-mark" />
-        BytwCode
+      <div className="sidebar-top">
+        <div className="sidebar-brand">
+          <Mark className="brand-mark" />
+          <span className="brand-name">BytwCode</span>
+        </div>
+        <button
+          type="button"
+          className="icon-btn small"
+          title={t.toggleSidebar}
+          onClick={toggleSidebar}
+        >
+          <Icon name="sidebar" size={15} />
+        </button>
       </div>
-      <button className="new-chat" onClick={() => void newSession()}>
-        {t.newChat}
+
+      <button type="button" className="new-chat" onClick={() => void newSession()}>
+        <Icon name="plus" size={15} strokeWidth={2.1} />
+        <span>{t.newChat}</span>
       </button>
+
+      {sessions.length > 0 && (
+        <div className="sidebar-search-row">
+          <div className="sidebar-search">
+            <Icon name="search" size={13} />
+            <input
+              value={search}
+              placeholder={t.searchSessions}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label={t.searchSessions}
+            />
+            {search && (
+              <button
+                type="button"
+                className="search-clear"
+                onClick={() => setSearch("")}
+                aria-label={t.close}
+              >
+                <Icon name="close" size={11} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className={`icon-btn small star-filter${onlyStarred ? " active" : ""}`}
+            title={lang === "vi" ? "Lọc dấu sao" : "Starred only"}
+            onClick={() => setOnlyStarred((v) => !v)}
+          >
+            <Icon name="star" size={14} filled={onlyStarred} />
+          </button>
+        </div>
+      )}
+
       <div className="session-list">
-        {sessions.map((s) => {
+        {filtered.map((s) => {
           const folder = s.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? s.cwd;
+          const isEditing = editingId === s.id;
+          const isStarred = starredSet.has(s.id);
           return (
             <div
               key={s.id}
-              className={`session-item${s.id === activeId ? " active" : ""}`}
-              onClick={() => void selectSession(s.id)}
+              className={`session-item${s.id === activeId ? " active" : ""}${isStarred ? " starred" : ""}`}
+              onClick={() => {
+                if (!isEditing) void selectSession(s.id);
+              }}
+              onDoubleClick={() => startRename(s.id, s.title)}
             >
-              <div className="session-title">{s.title}</div>
-              <div className="session-sub">
-                <Icon name="folder" size={12} /> {folder}
-              </div>
-              <button
-                className={`session-delete${confirmId === s.id ? " sure" : ""}`}
-                title={t.deleteSession}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (confirmId === s.id) {
-                    setConfirmId(null);
-                    void removeSession(s.id);
-                  } else {
-                    setConfirmId(s.id);
-                    setTimeout(() => {
-                      setConfirmId((cur) => (cur === s.id ? null : cur));
-                    }, 2500);
-                  }
-                }}
-              >
-                {confirmId === s.id ? t.sure : <Icon name="close" size={13} />}
-              </button>
+              {isEditing ? (
+                <input
+                  ref={editInputRef}
+                  className="session-rename-input"
+                  value={editTitle}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  onBlur={commitRename}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitRename();
+                    if (e.key === "Escape") setEditingId(null);
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="session-title" title={s.title}>
+                    {isStarred && (
+                      <span className="inline-star" aria-hidden="true">
+                        <Icon name="star" size={11} filled />
+                      </span>
+                    )}
+                    <span>{s.title}</span>
+                  </div>
+                  <div className="session-sub" title={s.cwd}>
+                    <Icon name="folder" size={11} /> <span>{folder}</span>
+                  </div>
+                  <div className="session-actions">
+                    <button
+                      type="button"
+                      className={`session-act-btn session-star${isStarred ? " on" : ""}`}
+                      title={isStarred ? (lang === "vi" ? "Bỏ dấu sao" : "Unstar") : (lang === "vi" ? "Gắn dấu sao" : "Star")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleStar(s.id);
+                      }}
+                    >
+                      <Icon name="star" size={12} filled={isStarred} />
+                    </button>
+                    <button
+                      type="button"
+                      className="session-act-btn"
+                      title={t.renameSession}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startRename(s.id, s.title);
+                      }}
+                    >
+                      <Icon name="pen" size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`session-act-btn session-delete${confirmId === s.id ? " sure" : ""}`}
+                      title={t.deleteSession}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirmId === s.id) {
+                          setConfirmId(null);
+                          void removeSession(s.id);
+                        } else {
+                          setConfirmId(s.id);
+                          setTimeout(() => {
+                            setConfirmId((cur) => (cur === s.id ? null : cur));
+                          }, 2500);
+                        }
+                      }}
+                    >
+                      {confirmId === s.id ? t.sure : <Icon name="trash" size={12} />}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           );
         })}
-        {sessions.length === 0 && <div className="session-empty">{t.noSessions}</div>}
+        {filtered.length === 0 && <div className="session-empty">{t.noSessions}</div>}
       </div>
+
       <div className="sidebar-footer">
-        <button className="sidebar-settings" onClick={openSettings}>
-          <Icon name="gear" size={15} /> {t.settings}
+        <button type="button" className="sidebar-settings" onClick={openSettings}>
+          <Icon name="gear" size={15} /> <span>{t.settings}</span>
         </button>
-        <button className="icon-btn small" title={t.theme} onClick={toggleTheme}>
+        <button type="button" className="icon-btn small" title={t.theme} onClick={toggleTheme}>
           <Icon name={theme === "light" ? "moon" : "sun"} size={15} />
         </button>
-        <button className="lang-toggle" title={t.language} onClick={toggleLang}>
+        <button type="button" className="lang-toggle" title={t.language} onClick={toggleLang}>
           <span className={lang === "en" ? "on" : ""}>EN</span>
-          <span className="sep">·</span>
+          <span className="sep">/</span>
           <span className={lang === "vi" ? "on" : ""}>VI</span>
         </button>
       </div>

@@ -1,9 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore, useT } from "../store";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
+import { Select } from "./Select";
 import type { ProviderConfig, ProviderKind, Settings } from "../types";
 import { UpdatePanel } from "./UpdateUI";
+import { clearDiagnostics, formatDiagnosticsReport, subscribeDiagnostics, type DiagnosticEntry } from "../utils/diagnostics";
+
+type SettingsTab = "general" | "appearance" | "shortcuts" | "snapshots" | "providers" | "generation" | "integrations" | "mcp" | "skills" | "scheduled" | "source" | "storage" | "connections" | "archive" | "security" | "router" | "diagnostics" | "updates";
 
 const PRESETS: Record<ProviderKind, { placeholder: string; hint: string }> = {
   anthropic: {
@@ -46,27 +50,47 @@ interface McpDraft {
   args: string;
   env: string;
   trusted: boolean;
+  showEnv?: boolean;
 }
 
+/** Quote-aware CSV parser so values wrapped in "..." can safely contain commas. */
 function parseCsv(s: string): string[] {
-  return s
-    .split(",")
-    .map((x) => x.trim())
-    .filter(Boolean);
+  const out: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '"' && (i === 0 || s[i - 1] !== "\\")) {
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (ch === "," && !inQuotes) {
+      const trimmed = cur.trim();
+      if (trimmed) out.push(trimmed);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  const last = cur.trim();
+  if (last) out.push(last);
+  return out;
 }
 
 function parseEnv(s: string): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const part of s.split(",")) {
-    const p = part.trim();
-    if (!p) continue;
-    const eq = p.indexOf("=");
+  for (const part of parseCsv(s)) {
+    const eq = part.indexOf("=");
     if (eq <= 0) continue;
-    const key = p.slice(0, eq).trim();
-    const value = p.slice(eq + 1).trim();
+    const key = part.slice(0, eq).trim();
+    const value = part.slice(eq + 1).trim();
     if (key) env[key] = value;
   }
   return env;
+}
+
+function formatModelsInput(models: string[]): string {
+  return (Array.isArray(models) ? models : []).join(", ");
 }
 
 export function SettingsModal() {
@@ -75,8 +99,32 @@ export function SettingsModal() {
   const agents = useStore((s) => s.agents);
   const saveSettings = useStore((s) => s.saveSettings);
   const closeSettings = useStore((s) => s.closeSettings);
+  const theme = useStore((s) => s.theme);
+  const toggleTheme = useStore((s) => s.toggleTheme);
+  const lang = useStore((s) => s.lang);
+  const toggleLang = useStore((s) => s.toggleLang);
+  const fontScale = useStore((s) => s.fontScale);
+  const setFontScale = useStore((s) => s.setFontScale);
+  const sendOnEnter = useStore((s) => s.sendOnEnter);
+  const setSendOnEnter = useStore((s) => s.setSendOnEnter);
+  const reducedMotion = useStore((s) => s.reducedMotion);
+  const setReducedMotion = useStore((s) => s.setReducedMotion);
+  const thinkMax = useStore((s) => s.thinkMax);
+  const toggleThinkMax = useStore((s) => s.toggleThinkMax);
+  const [diagLogs, setDiagLogs] = useState<DiagnosticEntry[]>([]);
+  const [copiedReport, setCopiedReport] = useState(false);
+  const [navQuery, setNavQuery] = useState("");
+  const [localToggles, setLocalToggles] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem("bytw.extToggles") || "{}"); } catch { return {}; }
+  });
+  const flipToggle = (key: string) => setLocalToggles((prev) => { const next = { ...prev, [key]: !prev[key] }; try { localStorage.setItem("bytw.extToggles", JSON.stringify(next)); } catch {} return next; });
 
-  const [draft, setDraft] = useState<Settings>(
+  useEffect(() => {
+    return subscribeDiagnostics(setDiagLogs);
+  }, []);
+
+  const [tab, setTab] = useState<SettingsTab>("providers");
+  const [draft, setDraft] = useState<Settings>(() =>
     settings
       ? JSON.parse(JSON.stringify(settings))
       : {
@@ -105,22 +153,66 @@ export function SettingsModal() {
           router_code: "",
         },
   );
+  // Keep raw text per provider row while typing so commas and spaces work naturally.
+  const [modelsRaw, setModelsRaw] = useState<string[]>(() =>
+    (settings?.providers ?? []).map((p) => formatModelsInput(p.models)),
+  );
   const [mcp, setMcp] = useState<McpDraft[]>(() =>
     (settings?.mcp_servers ?? []).map((m) => ({
       name: m.name ?? "",
       command: m.command ?? "",
-      args: (m.args ?? []).join(", "),
+      args: (m.args ?? []).map((a) => (a.includes(",") ? `"${a}"` : a)).join(", "),
       env: Object.entries(m.env ?? {})
-        .map(([k, v]) => `${k}=${v}`)
+        .map(([k, v]) => {
+          const kv = `${k}=${v}`;
+          return kv.includes(",") ? `"${kv}"` : kv;
+        })
         .join(", "),
       trusted: !!m.trusted,
+      showEnv: false,
     })),
   );
   const [error, setError] = useState<string | null>(null);
   const [testState, setTestState] = useState<Record<string, string>>({});
   const [testingName, setTestingName] = useState<string | null>(null);
 
-  const runTest = async (name: string) => {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeSettings();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [closeSettings]);
+
+  if (!settings) return null;
+
+  const isProviderUnsaved = (p: ProviderConfig, idx: number): boolean => {
+    const saved = settings.providers.find((sp) => sp.name === p.name.trim());
+    if (!saved) return true;
+    return (
+      saved.kind !== p.kind ||
+      saved.base_url !== p.base_url ||
+      saved.api_key !== p.api_key ||
+      JSON.stringify(saved.models) !==
+        JSON.stringify(
+          (modelsRaw[idx] ?? "")
+            .split(",")
+            .map((m) => m.trim())
+            .filter(Boolean),
+        )
+    );
+  };
+
+  const runTest = async (p: ProviderConfig, idx: number) => {
+    const name = p.name.trim();
+    if (!name) {
+      setError(t.errName);
+      return;
+    }
+    if (isProviderUnsaved(p, idx)) {
+      setTestState((s) => ({ ...s, [name]: t.testSaveFirst }));
+      return;
+    }
     setTestingName(name);
     try {
       const res = await invoke<string>("test_provider", { name });
@@ -131,8 +223,6 @@ export function SettingsModal() {
       setTestingName(null);
     }
   };
-
-  if (!settings) return null;
 
   const names = draft.providers.map((p) => p.name.trim());
 
@@ -156,15 +246,23 @@ export function SettingsModal() {
     });
   };
 
-  const modelsText = (models: string[]) => models.join(", ");
+  const parsedProviders = draft.providers.map((p, i) => ({
+    ...p,
+    name: names[i],
+    models: (modelsRaw[i] ?? formatModelsInput(p.models))
+      .split(",")
+      .map((m) => m.trim())
+      .filter(Boolean),
+  }));
 
   const save = async () => {
-    const names = draft.providers.map((p) => p.name.trim());
     if (names.some((n) => !n)) {
+      setTab("providers");
       setError(t.errName);
       return;
     }
     if (new Set(names).size !== names.length) {
+      setTab("providers");
       setError(t.errUnique);
       return;
     }
@@ -178,19 +276,13 @@ export function SettingsModal() {
       }))
       .filter((m) => m.name || m.command);
     if (mcpRows.some((m) => !m.name || !m.command)) {
+      setTab("mcp");
       setError(t.errMcp);
       return;
     }
     const clean: Settings = {
       ...draft,
-      providers: draft.providers.map((p, i) => ({
-        ...p,
-        name: names[i],
-        models: modelsText(p.models)
-          .split(",")
-          .map((m) => m.trim())
-          .filter(Boolean),
-      })),
+      providers: parsedProviders,
       thinking_budget: Math.max(0, Math.floor(Number(draft.thinking_budget) || 0)),
       context_limit: Math.max(4000, Math.floor(Number(draft.context_limit) || 128000)),
       max_tokens: Math.max(0, Math.floor(Number(draft.max_tokens) || 0)),
@@ -234,589 +326,1014 @@ export function SettingsModal() {
     await saveSettings(clean);
   };
 
-  const modelPairs = cleanModels(draft);
+  const modelPairs = cleanModels(parsedProviders);
 
   const addPreset = (p: QuickPreset) => {
-    setDraft((d) => {
-      let name = p.name;
-      let n = 2;
-      while (d.providers.some((x) => x.name === name)) {
-        name = `${p.name} ${n++}`;
-      }
-      return {
-        ...d,
-        providers: [
-          ...d.providers,
-          { name, kind: p.kind, base_url: p.base_url, api_key: p.api_key, models: p.models },
-        ],
-      };
-    });
+    let name = p.name;
+    let n = 2;
+    while (draft.providers.some((x) => x.name === name)) {
+      name = `${p.name} ${n++}`;
+    }
+    setDraft((d) => ({
+      ...d,
+      providers: [
+        ...d.providers,
+        {
+          name,
+          kind: p.kind,
+          base_url: p.base_url,
+          api_key: p.api_key,
+          models: p.models,
+          capabilities: { tools: true, vision: true, reasoning: true },
+        },
+      ],
+    }));
+    setModelsRaw((prev) => [...prev, formatModelsInput(p.models)]);
   };
+
   const subagents = agents.filter((a) => a.mode === "subagent");
 
-  return (
-    <div className="overlay">
-      <div className="modal settings-modal">
-        <div className="modal-title"><Icon name="gear" size={17} /> {t.settings}</div>
+  const errCount = diagLogs.filter((d) => d.level === "error").length;
+  const tabs: { id: SettingsTab; label: string; icon: IconName; badge?: number }[] = [
+    { id: "general", label: lang === "vi" ? "General" : "General", icon: "sliders" },
+    { id: "appearance", label: "Appearance", icon: "palette" },
+    { id: "shortcuts", label: "Keybindings", icon: "keyboard" },
+    { id: "snapshots", label: "SnapShots", icon: "camera" },
+    { id: "providers", label: "Providers", icon: "bot" },
+    { id: "generation", label: lang === "vi" ? "Generation" : "Generation", icon: "cpu" },
+    { id: "integrations", label: "Integrations", icon: "grid" },
+    { id: "mcp", label: "Plugins / MCP", icon: "plug" },
+    { id: "skills", label: "Skills", icon: "sparkles" },
+    { id: "scheduled", label: "Scheduled Tasks", icon: "calendar" },
+    { id: "source", label: "Source Control", icon: "branch" },
+    { id: "storage", label: "Storage", icon: "database" },
+    { id: "connections", label: "Connections", icon: "link" },
+    { id: "archive", label: "Archive", icon: "archive" },
+    { id: "security", label: t.tabSecurity, icon: "shield" },
+    { id: "router", label: "Router", icon: "zap" },
+    { id: "diagnostics", label: lang === "vi" ? "Diagnostics" : "Diagnostics", icon: "bug", badge: errCount },
+    { id: "updates", label: t.tabUpdates, icon: "refresh" },
+  ];
+  const visibleTabs = navQuery.trim()
+    ? tabs.filter((item) => item.label.toLowerCase().includes(navQuery.trim().toLowerCase()))
+    : tabs;
 
-        <div className="settings-scroll">
-          <div className="section-label">{t.providersSection}</div>
-          <div className="preset-row">
-            {QUICK_PRESETS.map((p) => (
-              <button key={p.label} type="button" className="preset-chip" onClick={() => addPreset(p)}>
-                + {p.label}
+  return (
+    <div className="overlay" onClick={closeSettings}>
+      <div className="modal settings-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div className="modal-title">
+            <Icon name="gear" size={17} /> {t.settings}
+          </div>
+          <button type="button" className="icon-btn" onClick={closeSettings} aria-label={t.close}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+
+        <div className="settings-layout">
+          <nav className="settings-nav" aria-label={t.settings}>
+            <div className="settings-search">
+              <Icon name="search" size={14} />
+              <input
+                value={navQuery}
+                onChange={(e) => setNavQuery(e.target.value)}
+                placeholder={lang === "vi" ? "Search" : "Search"}
+              />
+              <span className="search-kbd">/</span>
+            </div>
+            {visibleTabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`settings-nav-btn${tab === item.id ? " active" : ""}`}
+                onClick={() => setTab(item.id)}
+              >
+                <Icon name={item.icon} size={15} />
+                <span>{item.label}</span>
+                {item.badge != null && item.badge > 0 && <span className="nav-badge">{item.badge}</span>}
               </button>
             ))}
-          </div>
-          {draft.providers.length === 0 && <div className="empty-hint">{t.noProvidersHint}</div>}
-          {draft.providers.map((p, i) => (
-            <div key={i} className="provider-card">
-              <div className="provider-row">
-                <input
-                  className="grow"
-                  placeholder={t.namePh}
-                  value={p.name}
-                  onChange={(e) => updateProvider(i, { name: e.target.value })}
-                />
-                <select
-                  value={p.kind}
-                  onChange={(e) => updateProvider(i, { kind: e.target.value as ProviderKind })}
-                >
-                  <option value="anthropic">anthropic</option>
-                  <option value="openai">openai</option>
-                </select>
-                <button
-                  className="icon-btn danger"
-                  title={t.deleteSession}
-                  onClick={() =>
-                    setDraft((d) => ({
-                      ...d,
-                      providers: d.providers.filter((_, j) => j !== i),
-                    }))
-                  }
-                >
-                  ✕
-                </button>
-                <button
-                  className="ghost"
-                  disabled={testingName !== null}
-                  title={t.testEndpoint}
-                  onClick={() => void runTest(names[i])}
-                >
-                  {testingName === names[i] ? t.testing : t.testEndpoint}
-                </button>
-              </div>
-              <div className="provider-row">
-                <input
-                  className="grow"
-                  placeholder={PRESETS[p.kind].placeholder}
-                  value={p.base_url}
-                  onChange={(e) => updateProvider(i, { base_url: e.target.value })}
-                />
-                <input
-                  type="password"
-                  placeholder={t.apiKeyPh}
-                  value={p.api_key}
-                  onChange={(e) => updateProvider(i, { api_key: e.target.value })}
-                />
-              </div>
-              <div className="provider-row">
-                <input
-                  className="grow"
-                  placeholder={t.modelsPh}
-                  value={modelsText(p.models)}
-                  onChange={(e) =>
-                    updateProvider(i, {
-                      models: e.target.value.split(",").map((m) => m.trim()),
-                    })
-                  }
-                />
-              </div>
-              {p.kind === "openai" && (
-                <div className="provider-row">
-                  <label className="field grow">
-                    <span>{t.maxTokensFieldLabel}</span>
-                    <select
-                      value={p.max_tokens_field ?? ""}
-                      onChange={(e) => updateProvider(i, { max_tokens_field: e.target.value })}
+          </nav>
+
+          <div className="settings-scroll">
+            {tab === "general" && (
+              <>
+                <div className="section-label">{lang === "vi" ? "Giao diện & Trải nghiệm" : "Appearance & Experience"}</div>
+                <div className="provider-card">
+                  <div className="setting-row-between">
+                    <span>{lang === "vi" ? "Chế độ màu" : "Color theme"}</span>
+                    <button type="button" className="ghost" onClick={toggleTheme}>
+                      <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
+                      <span>{theme === "dark" ? "Dark" : "Light"}</span>
+                    </button>
+                  </div>
+                  <div className="setting-row-between">
+                    <span>{t.language}</span>
+                    <button type="button" className="ghost" onClick={toggleLang}>
+                      <span>{lang === "vi" ? "Tiếng Việt (VI)" : "English (EN)"}</span>
+                    </button>
+                  </div>
+                  <div className="setting-row-between">
+                    <span>{lang === "vi" ? "Cỡ chữ" : "Font size"}</span>
+                    <div className="agent-seg">
+                      {(["compact", "normal", "comfort"] as const).map((sc) => (
+                        <button
+                          key={sc}
+                          type="button"
+                          className={`agent-seg-btn${fontScale === sc ? " active" : ""}`}
+                          onClick={() => setFontScale(sc)}
+                        >
+                          {sc === "compact" ? "S" : sc === "normal" ? "M" : "L"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="setting-row-between">
+                    <span>Think Max (Ctrl+Shift+T)</span>
+                    <button
+                      type="button"
+                      className={`think-max-btn${thinkMax ? " active" : ""}`}
+                      onClick={toggleThinkMax}
                     >
-                      <option value="">auto</option>
-                      <option value="max_tokens">max_tokens</option>
-                      <option value="max_completion_tokens">max_completion_tokens</option>
-                    </select>
-                  </label>
+                      <Icon name="sparkles" size={14} />
+                      <span>{thinkMax ? "ON" : "OFF"}</span>
+                    </button>
+                  </div>
                 </div>
-              )}
-              {p.kind === "openai" && (
-                <div className="provider-hint">{t.maxTokensFieldHint}</div>
-              )}
-              <div className="provider-row cap-row">
-                <span className="cap-label">{t.capabilitiesLabel}</span>
-                {(
-                  [
-                    ["tools", t.capToolsLabel],
-                    ["vision", t.capVisionLabel],
-                    ["reasoning", t.capReasoningLabel],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label className="check-row" key={key}>
+                <div className="provider-card">
+                  <label className="check-row">
                     <input
                       type="checkbox"
-                      checked={p.capabilities?.[key] ?? true}
+                      checked={sendOnEnter}
+                      onChange={(e) => setSendOnEnter(e.target.checked)}
+                    />
+                    <span>{lang === "vi" ? "Nhấn Enter để gửi tin nhắn (tắt: Ctrl+Enter)" : "Press Enter to send (off: Ctrl+Enter)"}</span>
+                  </label>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={reducedMotion}
+                      onChange={(e) => setReducedMotion(e.target.checked)}
+                    />
+                    <span>{lang === "vi" ? "Giảm hiệu ứng chuyển động" : "Reduce motion animations"}</span>
+                  </label>
+                </div>
+              </>
+            )}
+
+            {tab === "providers" && (
+              <>
+                <div className="section-label">{t.providersSection}</div>
+                <div className="preset-row">
+                  {QUICK_PRESETS.map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      className="preset-chip"
+                      onClick={() => addPreset(p)}
+                    >
+                      <Icon name="plus" size={11} /> {p.label}
+                    </button>
+                  ))}
+                </div>
+                {draft.providers.length === 0 && (
+                  <div className="empty-hint">{t.noProvidersHint}</div>
+                )}
+                {draft.providers.map((p, i) => (
+                  <div key={i} className="provider-card">
+                    <div className="provider-row">
+                      <input
+                        className="grow"
+                        placeholder={t.namePh}
+                        value={p.name}
+                        onChange={(e) => updateProvider(i, { name: e.target.value })}
+                      />
+                      <Select
+                        compact
+                        ariaLabel="Provider kind"
+                        value={p.kind}
+                        options={[
+                          { value: "anthropic", label: "anthropic" },
+                          { value: "openai", label: "openai" },
+                        ]}
+                        onChange={(val) => updateProvider(i, { kind: val as ProviderKind })}
+                      />
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={testingName !== null}
+                        title={t.testEndpoint}
+                        onClick={() => void runTest(p, i)}
+                      >
+                        {testingName === names[i] ? t.testing : t.testEndpoint}
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn danger"
+                        title={t.deleteSession}
+                        onClick={() => {
+                          setDraft((d) => ({
+                            ...d,
+                            providers: d.providers.filter((_, j) => j !== i),
+                          }));
+                          setModelsRaw((prev) => prev.filter((_, j) => j !== i));
+                        }}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                    <div className="provider-row">
+                      <input
+                        className="grow"
+                        placeholder={PRESETS[p.kind].placeholder}
+                        value={p.base_url}
+                        onChange={(e) => updateProvider(i, { base_url: e.target.value })}
+                      />
+                      <input
+                        type="password"
+                        placeholder={t.apiKeyPh}
+                        value={p.api_key}
+                        onChange={(e) => updateProvider(i, { api_key: e.target.value })}
+                      />
+                    </div>
+                    <div className="provider-row">
+                      <input
+                        className="grow"
+                        placeholder={t.modelsPh}
+                        value={modelsRaw[i] ?? formatModelsInput(p.models)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setModelsRaw((prev) => {
+                            const next = [...prev];
+                            next[i] = val;
+                            return next;
+                          });
+                        }}
+                      />
+                    </div>
+                    {p.kind === "openai" && (
+                      <>
+                        <div className="provider-row">
+                          <label className="field grow">
+                            <span>{t.maxTokensFieldLabel}</span>
+                            <Select
+                              ariaLabel={t.maxTokensFieldLabel}
+                              value={p.max_tokens_field ?? ""}
+                              options={[
+                                { value: "", label: "auto" },
+                                { value: "max_tokens", label: "max_tokens" },
+                                { value: "max_completion_tokens", label: "max_completion_tokens" },
+                              ]}
+                              onChange={(val) => updateProvider(i, { max_tokens_field: val })}
+                            />
+                          </label>
+                        </div>
+                        <div className="provider-hint">{t.maxTokensFieldHint}</div>
+                      </>
+                    )}
+                    <div className="provider-row cap-row">
+                      <span className="cap-label">{t.capabilitiesLabel}</span>
+                      {(
+                        [
+                          ["tools", t.capToolsLabel],
+                          ["vision", t.capVisionLabel],
+                          ["reasoning", t.capReasoningLabel],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <label className="check-row" key={key}>
+                          <input
+                            type="checkbox"
+                            checked={p.capabilities?.[key] ?? true}
+                            onChange={(e) =>
+                              updateProvider(i, {
+                                capabilities: {
+                                  tools: p.capabilities?.tools ?? true,
+                                  vision: p.capabilities?.vision ?? true,
+                                  reasoning: p.capabilities?.reasoning ?? true,
+                                  [key]: e.target.checked,
+                                },
+                              })
+                            }
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <div className="provider-hint">{t.capabilitiesHint}</div>
+                    {testState[names[i]] && (
+                      <div
+                        className={`test-result${
+                          testState[names[i]].startsWith("OK") ? " ok" : " warn"
+                        }`}
+                      >
+                        {testState[names[i]]}
+                      </div>
+                    )}
+                    <div className="provider-hint">{PRESETS[p.kind].hint}</div>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="ghost add-provider"
+                  onClick={() => {
+                    setDraft((d) => ({
+                      ...d,
+                      providers: [
+                        ...d.providers,
+                        {
+                          name: `provider-${d.providers.length + 1}`,
+                          kind: "openai",
+                          base_url: "",
+                          api_key: "",
+                          models: [],
+                          max_tokens_field: "",
+                          capabilities: { tools: true, vision: true, reasoning: true },
+                        },
+                      ],
+                    }));
+                    setModelsRaw((prev) => [...prev, ""]);
+                  }}
+                >
+                  <Icon name="plus" size={14} /> {t.addProvider}
+                </button>
+
+                <div className="section-label">{t.defaultModel}</div>
+                <Select
+                  className="full"
+                  ariaLabel={t.defaultModel}
+                  value={
+                    draft.default_provider && draft.default_model
+                      ? `${draft.default_provider}||${draft.default_model}`
+                      : ""
+                  }
+                  options={[
+                    { value: "", label: "—" },
+                    ...modelPairs.map(({ provider, model }) => ({
+                      value: `${provider}||${model}`,
+                      label: `${provider} · ${model}`,
+                    })),
+                  ]}
+                  onChange={(val) => {
+                    const [provider, model] = val.split("||");
+                    setDraft((d) => ({
+                      ...d,
+                      default_provider: provider || null,
+                      default_model: model || "",
+                    }));
+                  }}
+                />
+              </>
+            )}
+
+            {tab === "generation" && (
+              <>
+                <div className="section-label">{t.generationSection}</div>
+                <div className="provider-row">
+                  <label className="field">
+                    <span>{t.maxTokensLabel}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1024}
+                      value={draft.max_tokens ?? 0}
                       onChange={(e) =>
-                        updateProvider(i, {
-                          capabilities: {
-                            tools: p.capabilities?.tools ?? true,
-                            vision: p.capabilities?.vision ?? true,
-                            reasoning: p.capabilities?.reasoning ?? true,
-                            [key]: e.target.checked,
-                          },
-                        })
+                        setDraft((d) => ({
+                          ...d,
+                          max_tokens: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                        }))
                       }
                     />
-                    <span>{label}</span>
                   </label>
-                ))}
-              </div>
-              <div className="provider-hint">{t.capabilitiesHint}</div>
-              {testState[names[i]] && (
-                <div className="provider-hint">
-                  {testState[names[i]].startsWith("OK") ? "✓ " : "✗ "}
-                  {testState[names[i]]}
+                  <label className="field">
+                    <span>{t.contextLimitLabel}</span>
+                    <input
+                      type="number"
+                      min={4000}
+                      step={1000}
+                      value={draft.context_limit ?? 128000}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          context_limit: Math.max(
+                            4000,
+                            Math.floor(Number(e.target.value) || 128000),
+                          ),
+                        }))
+                      }
+                    />
+                  </label>
                 </div>
-              )}
-              <div className="provider-hint">{PRESETS[p.kind].hint}</div>
-            </div>
-          ))}
-          <button
-            className="ghost add-provider"
-            onClick={() =>
-              setDraft((d) => ({
-                ...d,
-                providers: [
-                  ...d.providers,
-                  {
-                    name: `provider-${d.providers.length + 1}`,
-                    kind: "openai",
-                    base_url: "",
-                    api_key: "",
-                    models: [],
-                    max_tokens_field: "",
-                    capabilities: { tools: true, vision: true, reasoning: true },
-                  },
-                ],
-              }))
-            }
-          >
-            {t.addProvider}
-          </button>
+                <div className="provider-hint">{t.maxTokensHint}</div>
+                <div className="provider-hint">{t.contextLimitHint}</div>
 
-          <div className="section-label">{t.defaultModel}</div>
-          <select
-            className="full"
-            value={
-              draft.default_provider && draft.default_model
-                ? `${draft.default_provider}||${draft.default_model}`
-                : ""
-            }
-            onChange={(e) => {
-              const [provider, model] = e.target.value.split("||");
-              setDraft((d) => ({
-                ...d,
-                default_provider: provider || null,
-                default_model: model || "",
-              }));
-            }}
-          >
-            <option value="">—</option>
-            {modelPairs.map(({ provider, model }) => (
-              <option key={`${provider}||${model}`} value={`${provider}||${model}`}>
-                {provider} · {model}
-              </option>
-            ))}
-          </select>
+                <div className="provider-row">
+                  <label className="field">
+                    <span>{t.thinkingLabel}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={1024}
+                      value={draft.thinking_budget ?? 0}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          thinking_budget: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="provider-hint">{t.thinkingHint}</div>
 
-          <div className="section-label">{t.generationSection}</div>
-          <div className="provider-row">
-            <label className="field">
-              <span>{t.maxTokensLabel}</span>
-              <input
-                type="number"
-                min={0}
-                step={1024}
-                value={draft.max_tokens ?? 0}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    max_tokens: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                  }))
-                }
-              />
-            </label>
-            <label className="field">
-              <span>{t.contextLimitLabel}</span>
-              <input
-                type="number"
-                min={4000}
-                step={1000}
-                value={draft.context_limit ?? 128000}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    context_limit: Math.max(4000, Math.floor(Number(e.target.value) || 128000)),
-                  }))
-                }
-              />
-            </label>
-          </div>
-          <div className="provider-hint">{t.maxTokensHint}</div>
-          <div className="provider-hint">{t.contextLimitHint}</div>
-          <div className="provider-row">
-            <label className="field">
-              <span>{t.thinkingLabel}</span>
-              <input
-                type="number"
-                min={0}
-                step={1024}
-                value={draft.thinking_budget ?? 0}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    thinking_budget: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                  }))
-                }
-              />
-            </label>
-          </div>
-          <div className="provider-hint">{t.thinkingHint}</div>
-
-          <div className="section-label">{t.searchKeyLabel}</div>
-          <input
-            className="full"
-            type="password"
-            placeholder="Brave Search API key"
-            value={draft.search_api_key ?? ""}
-            onChange={(e) => setDraft((d) => ({ ...d, search_api_key: e.target.value }))}
-          />
-          <div className="provider-hint">{t.searchKeyHint}</div>
-
-          <div className="section-label">{t.mcpSection}</div>
-          {mcp.map((m, i) => (
-            <div key={i} className="provider-card">
-              <div className="provider-row">
+                <div className="section-label">{t.searchKeyLabel}</div>
                 <input
-                  className="grow"
-                  placeholder={t.mcpNamePh}
-                  value={m.name}
-                  onChange={(e) => updateMcp(i, { name: e.target.value })}
+                  className="full"
+                  type="password"
+                  placeholder="Brave Search API key"
+                  value={draft.search_api_key ?? ""}
+                  onChange={(e) => setDraft((d) => ({ ...d, search_api_key: e.target.value }))}
                 />
+                <div className="provider-hint">{t.searchKeyHint}</div>
+
+                {subagents.length > 0 && (
+                  <>
+                    <div className="section-label">{t.agentModelsSection}</div>
+                    {subagents.map((a) => (
+                      <div key={a.name} className="provider-row">
+                        <label className="field">
+                          <span>{a.name}</span>
+                          <Select
+                            className="full"
+                            ariaLabel={a.name}
+                            value={draft.agent_models?.[a.name] ?? ""}
+                            options={[
+                              { value: "", label: t.agentDefaultModel },
+                              ...modelPairs.map(({ provider, model }) => ({
+                                value: `${provider}||${model}`,
+                                label: `${provider} · ${model}`,
+                              })),
+                            ]}
+                            onChange={(val) => setAgentModel(a.name, val)}
+                          />
+                        </label>
+                      </div>
+                    ))}
+                    <div className="provider-hint">{t.agentModelsHint}</div>
+                  </>
+                )}
+              </>
+            )}
+
+            {tab === "mcp" && (
+              <>
+                <div className="section-label">{t.mcpSection}</div>
+                {mcp.map((m, i) => (
+                  <div key={i} className="provider-card">
+                    <div className="provider-row">
+                      <input
+                        className="grow"
+                        placeholder={t.mcpNamePh}
+                        value={m.name}
+                        onChange={(e) => updateMcp(i, { name: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn danger"
+                        title={t.deleteSession}
+                        onClick={() => setMcp((prev) => prev.filter((_, j) => j !== i))}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </div>
+                    <div className="provider-row">
+                      <input
+                        className="grow"
+                        placeholder={t.mcpCmdPh}
+                        value={m.command}
+                        onChange={(e) => updateMcp(i, { command: e.target.value })}
+                      />
+                    </div>
+                    <div className="provider-row">
+                      <input
+                        className="grow"
+                        placeholder={t.mcpArgsPh}
+                        value={m.args}
+                        onChange={(e) => updateMcp(i, { args: e.target.value })}
+                      />
+                    </div>
+                    <div className="provider-row">
+                      <input
+                        className="grow"
+                        type={m.showEnv ? "text" : "password"}
+                        placeholder={t.mcpEnvPh}
+                        value={m.env}
+                        onChange={(e) => updateMcp(i, { env: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title={m.showEnv ? t.hideSecret : t.showSecret}
+                        onClick={() => updateMcp(i, { showEnv: !m.showEnv })}
+                      >
+                        <Icon name={m.showEnv ? "eyeOff" : "eye"} size={15} />
+                      </button>
+                    </div>
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={m.trusted}
+                        onChange={(e) => updateMcp(i, { trusted: e.target.checked })}
+                      />
+                      <span>{t.mcpTrustLabel}</span>
+                    </label>
+                    <div className="provider-hint">{t.mcpTrustWarn}</div>
+                  </div>
+                ))}
                 <button
-                  className="icon-btn danger"
-                  title={t.deleteSession}
-                  onClick={() => setMcp((prev) => prev.filter((_, j) => j !== i))}
+                  type="button"
+                  className="ghost add-provider"
+                  onClick={() =>
+                    setMcp((prev) => [
+                      ...prev,
+                      { name: "", command: "", args: "", env: "", trusted: false, showEnv: false },
+                    ])
+                  }
                 >
-                  ✕
+                  <Icon name="plus" size={14} /> {t.addMcp}
                 </button>
-              </div>
-              <div className="provider-row">
-                <input
-                  className="grow"
-                  placeholder={t.mcpCmdPh}
-                  value={m.command}
-                  onChange={(e) => updateMcp(i, { command: e.target.value })}
-                />
-              </div>
-              <div className="provider-row">
-                <input
-                  className="grow"
-                  placeholder={t.mcpArgsPh}
-                  value={m.args}
-                  onChange={(e) => updateMcp(i, { args: e.target.value })}
-                />
-              </div>
-              <div className="provider-row">
-                <input
-                  className="grow"
-                  placeholder={t.mcpEnvPh}
-                  value={m.env}
-                  onChange={(e) => updateMcp(i, { env: e.target.value })}
-                />
-              </div>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={m.trusted}
-                  onChange={(e) => updateMcp(i, { trusted: e.target.checked })}
-                />
-                <span>{t.mcpTrustLabel}</span>
-              </label>
-              <div className="provider-hint">{t.mcpTrustWarn}</div>
-            </div>
-          ))}
-          <button
-            className="ghost add-provider"
-            onClick={() =>
-              setMcp((prev) => [
-                ...prev,
-                { name: "", command: "", args: "", env: "", trusted: false },
-              ])
-            }
-          >
-            {t.addMcp}
-          </button>
-          <div className="provider-hint">{t.mcpHint}</div>
+                <div className="provider-hint">{t.mcpHint}</div>
+              </>
+            )}
 
-          <div className="section-label">{t.agentModelsSection}</div>
-          {subagents.map((a) => (
-            <div key={a.name} className="provider-row">
-              <label className="field">
-                <span>{a.name}</span>
-                <select
-                  className="full"
-                  value={draft.agent_models?.[a.name] ?? ""}
-                  onChange={(e) => setAgentModel(a.name, e.target.value)}
-                >
-                  <option value="">{t.agentDefaultModel}</option>
-                  {modelPairs.map(({ provider, model }) => (
-                    <option key={`${provider}||${model}`} value={`${provider}||${model}`}>
-                      {provider} · {model}
-                    </option>
+            {tab === "security" && (
+              <>
+                <div className="section-label">{t.securitySection}</div>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={!!draft.allow_outside_workspace}
+                    onChange={(e) =>
+                      setDraft((d) => ({ ...d, allow_outside_workspace: e.target.checked }))
+                    }
+                  />
+                  <span>{t.allowOutsideLabel}</span>
+                </label>
+                <div className="provider-hint">{t.allowOutsideHint}</div>
+                <label className="field">
+                  <span>{t.blocklistLabel}</span>
+                  <input
+                    className="full"
+                    value={(draft.command_blocklist ?? []).join(", ")}
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        command_blocklist: e.target.value
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      }))
+                    }
+                  />
+                </label>
+                <div className="provider-hint">{t.blocklistHint}</div>
+                <label className="field">
+                  <span>{t.allowlistLabel}</span>
+                  <input
+                    className="full"
+                    placeholder="npm, git, cargo, node"
+                    value={(draft.bash_allowlist ?? []).join(", ")}
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        bash_allowlist: e.target.value
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      }))
+                    }
+                  />
+                </label>
+                <div className="provider-hint">{t.allowlistHint}</div>
+                <label className="field">
+                  <span>{t.trustedProjectsLabel}</span>
+                </label>
+                {(draft.trusted_projects ?? []).length === 0 && (
+                  <div className="provider-hint">{t.trustedProjectsHint}</div>
+                )}
+                {(draft.trusted_projects ?? []).map((p) => (
+                  <div className="grant-row" key={p}>
+                    <span title={p}>{p}</span>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      title={t.revokeAll}
+                      onClick={() =>
+                        setDraft((d) => ({
+                          ...d,
+                          trusted_projects: (d.trusted_projects ?? []).filter((x) => x !== p),
+                        }))
+                      }
+                    >
+                      <Icon name="close" size={13} />
+                    </button>
+                  </div>
+                ))}
+                <label className="field">
+                  <span>{t.checkRoundsLabel}</span>
+                  <input
+                    className="full"
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={draft.check_max_rounds ?? 3}
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        check_max_rounds: Math.max(1, Math.floor(Number(e.target.value) || 3)),
+                      }))
+                    }
+                  />
+                </label>
+                <div className="provider-hint">{t.checkRoundsHint}</div>
+                <div className="provider-row">
+                  <label className="field">
+                    <span>{t.maxStepsLabel}</span>
+                    <input
+                      type="number"
+                      min={10}
+                      step={5}
+                      value={draft.max_steps ?? 50}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          max_steps: Math.max(10, Math.floor(Number(e.target.value) || 50)),
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    <span>{t.maxRepeatsLabel}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={draft.max_tool_repeats ?? 3}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          max_tool_repeats: Math.max(1, Math.floor(Number(e.target.value) || 3)),
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="provider-hint">{t.maxStepsHint}</div>
+                <div className="provider-hint">{t.maxRepeatsHint}</div>
+                <div className="provider-row">
+                  <label className="field">
+                    <span>{t.turnTokensLabel}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={10000}
+                      value={draft.max_turn_tokens ?? 0}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          max_turn_tokens: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    <span>{t.turnCostLabel}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={draft.max_turn_cost_usd ?? 0}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          max_turn_cost_usd: Math.max(0, Number(e.target.value) || 0),
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+              </>
+            )}
+
+            {tab === "router" && (
+              <>
+                <div className="section-label">{t.routerSection}</div>
+                <label className="field">
+                  <span>{t.routerModeLabel}</span>
+                  <Select
+                    className="full"
+                    ariaLabel={t.routerModeLabel}
+                    value={draft.router_mode ?? "manual"}
+                    options={[
+                      { value: "manual", label: t.routerManual },
+                      { value: "auto", label: t.routerAuto },
+                      { value: "smart", label: t.routerSmart },
+                    ]}
+                    onChange={(val) => setDraft((d) => ({ ...d, router_mode: val }))}
+                  />
+                </label>
+                {draft.router_mode === "auto" && (
+                  <>
+                    <label className="field">
+                      <span>{t.routerFastLabel}</span>
+                      <input
+                        className="full"
+                        placeholder="OpenRouter||claude-haiku-4-5"
+                        value={draft.router_fast ?? ""}
+                        onChange={(e) => setDraft((d) => ({ ...d, router_fast: e.target.value }))}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>{t.routerReasoningLabel}</span>
+                      <input
+                        className="full"
+                        placeholder="Anthropic||claude-opus-4-5"
+                        value={draft.router_reasoning ?? ""}
+                        onChange={(e) =>
+                          setDraft((d) => ({ ...d, router_reasoning: e.target.value }))
+                        }
+                      />
+                    </label>
+                    <label className="field">
+                      <span>{t.routerCodeLabel}</span>
+                      <input
+                        className="full"
+                        placeholder="Anthropic||claude-sonnet-4-5"
+                        value={draft.router_code ?? ""}
+                        onChange={(e) => setDraft((d) => ({ ...d, router_code: e.target.value }))}
+                      />
+                    </label>
+                  </>
+                )}
+                <div className="provider-hint">{t.routerHint}</div>
+
+                <label className="field">
+                  <span>{t.fallbackLabel}</span>
+                  <input
+                    className="full"
+                    placeholder="OpenRouter||claude-haiku-4-5, Groq||llama-3.3-70b"
+                    value={(draft.fallback_models ?? []).join(", ")}
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        fallback_models: e.target.value
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      }))
+                    }
+                  />
+                </label>
+                <div className="provider-hint">{t.fallbackHint}</div>
+              </>
+            )}
+
+            {tab === "shortcuts" && (
+              <>
+                <div className="section-label">{lang === "vi" ? "Phím tắt bàn phím" : "Keyboard Shortcuts"}</div>
+                <div className="shortcut-grid">
+                  {[
+                    ["Ctrl+K", lang === "vi" ? "Mở Command Palette" : "Open Command Palette"],
+                    ["Ctrl+B", lang === "vi" ? "Ẩn / hiện thanh bên" : "Toggle sidebar"],
+                    ["Ctrl+Shift+T", lang === "vi" ? "Bật / tắt hiệu ứng Think Max" : "Toggle Think Max mode"],
+                    ["Ctrl+N", lang === "vi" ? "Tạo phiên chat mới" : "Create new chat session"],
+                    ["Ctrl+,", lang === "vi" ? "Mở Cài đặt" : "Open Settings"],
+                    ["Escape", lang === "vi" ? "Đóng hộp thoại / popover" : "Close modal / popover"],
+                    ["/compact", lang === "vi" ? "Nén ngữ cảnh hội thoại" : "Compact conversation context"],
+                    ["@file", lang === "vi" ? "Gợi ý tệp trong dự án" : "Mention project file"],
+                  ].map(([k, desc]) => (
+                    <div className="shortcut-row" key={k}>
+                      <span className="shortcut-desc">{desc}</span>
+                      <kbd className="kbd">{k}</kbd>
+                    </div>
                   ))}
-                </select>
-              </label>
-            </div>
-          ))}
-          <div className="provider-hint">{t.agentModelsHint}</div>
+                </div>
+              </>
+            )}
 
-          <div className="section-label">{t.securitySection}</div>
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={!!draft.allow_outside_workspace}
-              onChange={(e) =>
-                setDraft((d) => ({ ...d, allow_outside_workspace: e.target.checked }))
-              }
-            />
-            <span>{t.allowOutsideLabel}</span>
-          </label>
-          <div className="provider-hint">{t.allowOutsideHint}</div>
-          <label className="field">
-            <span>{t.blocklistLabel}</span>
-            <input
-              className="full"
-              value={(draft.command_blocklist ?? []).join(", ")}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  command_blocklist: e.target.value
-                    .split(",")
-                    .map((x) => x.trim())
-                    .filter(Boolean),
-                }))
-              }
-            />
-          </label>
-          <div className="provider-hint">{t.blocklistHint}</div>
-          <label className="field">
-            <span>{t.allowlistLabel}</span>
-            <input
-              className="full"
-              placeholder="npm, git, cargo, node"
-              value={(draft.bash_allowlist ?? []).join(", ")}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  bash_allowlist: e.target.value
-                    .split(",")
-                    .map((x) => x.trim())
-                    .filter(Boolean),
-                }))
-              }
-            />
-          </label>
-          <div className="provider-hint">{t.allowlistHint}</div>
-          <label className="field">
-            <span>{t.trustedProjectsLabel}</span>
-          </label>
-          {(draft.trusted_projects ?? []).length === 0 && (
-            <div className="provider-hint">{t.trustedProjectsHint}</div>
-          )}
-          {(draft.trusted_projects ?? []).map((p) => (
-            <div className="grant-row" key={p}>
-              <span title={p}>{p}</span>
-              <button
-                className="icon-btn danger"
-                title={t.revokeAll}
-                onClick={() =>
-                  setDraft((d) => ({
-                    ...d,
-                    trusted_projects: (d.trusted_projects ?? []).filter((x) => x !== p),
-                  }))
-                }
-              >
-                ✕
-              </button>
-            </div>
-          ))}
-          <label className="field">
-            <span>{t.fallbackLabel}</span>
-            <input
-              className="full"
-              placeholder="OpenRouter||claude-haiku-4-5, Groq||llama-3.3-70b"
-              value={(draft.fallback_models ?? []).join(", ")}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  fallback_models: e.target.value
-                    .split(",")
-                    .map((x) => x.trim())
-                    .filter(Boolean),
-                }))
-              }
-            />
-          </label>
-          <div className="provider-hint">{t.fallbackHint}</div>
-          <label className="field">
-            <span>{t.checkRoundsLabel}</span>
-            <input
-              className="full"
-              type="number"
-              min={1}
-              step={1}
-              value={draft.check_max_rounds ?? 3}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  check_max_rounds: Math.max(1, Math.floor(Number(e.target.value) || 3)),
-                }))
-              }
-            />
-          </label>
-          <div className="provider-hint">{t.checkRoundsHint}</div>
-          <div className="provider-row">
-            <label className="field">
-              <span>{t.maxStepsLabel}</span>
-              <input
-                type="number"
-                min={10}
-                step={5}
-                value={draft.max_steps ?? 50}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    max_steps: Math.max(10, Math.floor(Number(e.target.value) || 50)),
-                  }))
-                }
-              />
-            </label>
-            <label className="field">
-              <span>{t.maxRepeatsLabel}</span>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={draft.max_tool_repeats ?? 3}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    max_tool_repeats: Math.max(1, Math.floor(Number(e.target.value) || 3)),
-                  }))
-                }
-              />
-            </label>
+            {tab === "diagnostics" && (
+              <>
+                <div className="section-label">{lang === "vi" ? "Nhật ký Lỗi & Bug (Diagnostics)" : "Error & Bug Diagnostics"}</div>
+                <div className="diag-actions">
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(formatDiagnosticsReport()).then(() => {
+                        setCopiedReport(true);
+                        setTimeout(() => setCopiedReport(false), 1500);
+                      }).catch(() => {});
+                    }}
+                  >
+                    <Icon name={copiedReport ? "check" : "copy"} size={13} />
+                    <span>{copiedReport ? t.copied : (lang === "vi" ? "Sao chép báo cáo lỗi" : "Copy bug report")}</span>
+                  </button>
+                  <button type="button" className="ghost" onClick={clearDiagnostics}>
+                    <Icon name="trash" size={13} />
+                    <span>{lang === "vi" ? "Xóa log" : "Clear log"}</span>
+                  </button>
+                </div>
+                {diagLogs.length === 0 ? (
+                  <div className="diag-empty">
+                    <Icon name="check" size={16} />
+                    <span>{lang === "vi" ? "Không có lỗi nào được ghi nhận." : "No errors recorded yet."}</span>
+                  </div>
+                ) : (
+                  <div className="diag-list">
+                    {diagLogs.map((entry) => (
+                      <div key={entry.id} className={`diag-item level-${entry.level}`}>
+                        <div className="diag-item-head">
+                          <span className="diag-level">{entry.level}</span>
+                          <span className="diag-source">{entry.source}</span>
+                          <span className="diag-time">{new Date(entry.ts).toLocaleTimeString()}</span>
+                        </div>
+                        <div className="diag-msg">{entry.message}</div>
+                        {entry.detail && <pre className="diag-detail">{entry.detail}</pre>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            {tab === "appearance" && (
+              <>
+                <div className="section-label">Appearance</div>
+                <div className="provider-card">
+                  <div className="setting-row-between">
+                    <span>{lang === "vi" ? "Chế độ màu" : "Color theme"}</span>
+                    <button type="button" className="ghost" onClick={toggleTheme}>
+                      <Icon name={theme === "dark" ? "sun" : "moon"} size={14} />
+                      <span>{theme === "dark" ? "Dark" : "Light"}</span>
+                    </button>
+                  </div>
+                  <div className="setting-row-between">
+                    <span>{lang === "vi" ? "Cỡ chữ" : "Font size"}</span>
+                    <div className="agent-seg">
+                      {(["compact", "normal", "comfort"] as const).map((sc) => (
+                        <button key={sc} type="button" className={`agent-seg-btn${fontScale === sc ? " active" : ""}`} onClick={() => setFontScale(sc)}>
+                          {sc === "compact" ? "S" : sc === "normal" ? "M" : "L"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="setting-row-between">
+                    <span>Think Max Aurora</span>
+                    <button type="button" className={`think-max-btn${thinkMax ? " active" : ""}`} onClick={toggleThinkMax}>
+                      <Icon name="sparkles" size={14} /><span>{thinkMax ? "ON" : "OFF"}</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {tab === "snapshots" && (
+              <>
+                <div className="section-label">SnapShots</div>
+                <div className="provider-hint">{lang === "vi" ? "Chụp snapshot tự động trước mỗi lần agent ghi hoặc sửa file để khôi phục nhanh từ nút Checkpoints trên thanh trên." : "Snapshots are created automatically before every write/edit so you can roll back from Checkpoints in the top bar."}</div>
+                <div className="feature-card">
+                  <div className="feature-card-info">
+                    <span className="feature-icon-box"><Icon name="camera" size={16} /></span>
+                    <div><div className="feature-title">Auto-snapshot before edits <span className="status-badge local">local</span></div><div className="feature-sub">Max 50 checkpoints per session</div></div>
+                  </div>
+                  <button type="button" className={`toggle-switch${localToggles.snap !== false ? " on" : ""}`} onClick={() => flipToggle("snap")} aria-label="Toggle auto-snapshot" />
+                </div>
+              </>
+            )}
+
+            {tab === "integrations" && (
+              <>
+                <div className="section-label">Integrations</div>
+                {[
+                  ["github", "GitHub", "PR reviews, issues & branch sync", "branch"],
+                  ["vscode", "VS Code / Cursor", "Open changed files directly in editor", "code"],
+                  ["brave", "Brave Search", "Live web_search tool for agent", "globe"],
+                  ["slack", "Slack / Webhook", "Notify when long turns finish", "link"],
+                ].map(([id, title, sub, icon]) => (
+                  <div className="feature-card" key={id}>
+                    <div className="feature-card-info">
+                      <span className="feature-icon-box"><Icon name={icon as IconName} size={16} /></span>
+                      <div><div className="feature-title">{title} <span className={`status-badge${localToggles[`int_${id}`] ? " connected" : ""}`}>{localToggles[`int_${id}`] ? "Enabled" : "Off"}</span></div><div className="feature-sub">{sub}</div></div>
+                    </div>
+                    <button type="button" className={`toggle-switch${localToggles[`int_${id}`] ? " on" : ""}`} onClick={() => flipToggle(`int_${id}`)} aria-label={`Toggle ${title}`} />
+                  </div>
+                ))}
+              </>
+            )}
+
+            {tab === "skills" && (
+              <>
+                <div className="section-label">Skills</div>
+                {[
+                  ["review", "Code Reviewer", "Audit diffs for bugs, security & edge cases"],
+                  ["tests", "Test Writer", "Generate unit tests matching repo conventions"],
+                  ["refactor", "Safe Refactor", "Split large components with zero behavior drift"],
+                ].map(([id, title, sub]) => (
+                  <div className="feature-card" key={id}>
+                    <div className="feature-card-info">
+                      <span className="feature-icon-box"><Icon name="sparkles" size={16} /></span>
+                      <div><div className="feature-title">{title} <span className="status-badge local">local</span></div><div className="feature-sub">{sub}</div></div>
+                    </div>
+                    <button type="button" className={`toggle-switch${localToggles[`sk_${id}`] !== false ? " on" : ""}`} onClick={() => flipToggle(`sk_${id}`)} aria-label={`Toggle ${title}`} />
+                  </div>
+                ))}
+              </>
+            )}
+
+            {tab === "scheduled" && (
+              <>
+                <div className="section-label">Scheduled Tasks</div>
+                <div className="feature-card">
+                  <div className="feature-card-info">
+                    <span className="feature-icon-box"><Icon name="calendar" size={16} /></span>
+                    <div><div className="feature-title">Daily dependency &amp; audit check <span className="status-badge local">UI preview</span></div><div className="feature-sub">Planned automation slot — requires backend scheduler hook</div></div>
+                  </div>
+                  <button type="button" className={`toggle-switch${localToggles.sched1 ? " on" : ""}`} onClick={() => flipToggle("sched1")} aria-label="Toggle schedule" />
+                </div>
+              </>
+            )}
+
+            {tab === "source" && (
+              <>
+                <div className="section-label">Source Control</div>
+                <div className="feature-card">
+                  <div className="feature-card-info">
+                    <span className="feature-icon-box"><Icon name="branch" size={16} /></span>
+                    <div><div className="feature-title">Default safe staging</div><div className="feature-sub">Keep git add -A disabled by default to avoid committing secrets</div></div>
+                  </div>
+                  <button type="button" className={`toggle-switch${localToggles.safeStage !== false ? " on" : ""}`} onClick={() => flipToggle("safeStage")} aria-label="Toggle safe staging" />
+                </div>
+              </>
+            )}
+
+            {tab === "storage" && (
+              <>
+                <div className="section-label">Storage</div>
+                <div className="provider-card">
+                  <div className="storage-bar">
+                    <div className="storage-seg-sessions" style={{ width: "42%" }} />
+                    <div className="storage-seg-snapshots" style={{ width: "33%" }} />
+                    <div className="storage-seg-cache" style={{ width: "12%" }} />
+                  </div>
+                  <div className="storage-legend">
+                    <span><i className="legend-dot storage-seg-sessions" /> Sessions</span>
+                    <span><i className="legend-dot storage-seg-snapshots" /> SnapShots</span>
+                    <span><i className="legend-dot storage-seg-cache" /> Cache</span>
+                  </div>
+                  <div className="diag-actions">
+                    <button type="button" className="ghost" onClick={clearDiagnostics}>
+                      <Icon name="trash" size={13} /> Clear diagnostic logs
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {tab === "connections" && (
+              <>
+                <div className="section-label">Connections</div>
+                <div className="feature-card">
+                  <div className="feature-card-info">
+                    <span className="feature-icon-box"><Icon name="link" size={16} /></span>
+                    <div><div className="feature-title">Local Ollama / LM Studio</div><div className="feature-sub">http://localhost:11434/v1 · Configure endpoints under Providers</div></div>
+                  </div>
+                  <button type="button" className="ghost" onClick={() => setTab("providers")}>Open</button>
+                </div>
+              </>
+            )}
+
+            {tab === "archive" && (
+              <>
+                <div className="section-label">Archive</div>
+                <div className="empty-hint">{lang === "vi" ? "Chưa có session nào được lưu trữ." : "No archived sessions yet."}</div>
+              </>
+            )}
+
+            {tab === "updates" && (
+              <>
+                <div className="section-label">{t.updateTitle}</div>
+                <UpdatePanel />
+              </>
+            )}
           </div>
-          <div className="provider-hint">{t.maxStepsHint}</div>
-          <div className="provider-hint">{t.maxRepeatsHint}</div>
-          <div className="provider-row">
-            <label className="field">
-              <span>{t.turnTokensLabel}</span>
-              <input
-                type="number"
-                min={0}
-                step={10000}
-                value={draft.max_turn_tokens ?? 0}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    max_turn_tokens: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                  }))
-                }
-              />
-            </label>
-            <label className="field">
-              <span>{t.turnCostLabel}</span>
-              <input
-                type="number"
-                min={0}
-                step={0.5}
-                value={draft.max_turn_cost_usd ?? 0}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    max_turn_cost_usd: Math.max(0, Number(e.target.value) || 0),
-                  }))
-                }
-              />
-            </label>
-          </div>
-
-          <div className="section-label">{t.routerSection}</div>
-          <label className="field">
-            <span>{t.routerModeLabel}</span>
-            <select
-              className="full"
-              value={draft.router_mode ?? "manual"}
-              onChange={(e) => setDraft((d) => ({ ...d, router_mode: e.target.value }))}
-            >
-              <option value="manual">{t.routerManual}</option>
-              <option value="auto">{t.routerAuto}</option>
-              <option value="smart">{t.routerSmart}</option>
-            </select>
-          </label>
-          {draft.router_mode === "auto" && (
-            <>
-              <label className="field">
-                <span>{t.routerFastLabel}</span>
-                <input
-                  className="full"
-                  placeholder="OpenRouter||claude-haiku-4-5"
-                  value={draft.router_fast ?? ""}
-                  onChange={(e) => setDraft((d) => ({ ...d, router_fast: e.target.value }))}
-                />
-              </label>
-              <label className="field">
-                <span>{t.routerReasoningLabel}</span>
-                <input
-                  className="full"
-                  placeholder="Anthropic||claude-opus-4-5"
-                  value={draft.router_reasoning ?? ""}
-                  onChange={(e) => setDraft((d) => ({ ...d, router_reasoning: e.target.value }))}
-                />
-              </label>
-              <label className="field">
-                <span>{t.routerCodeLabel}</span>
-                <input
-                  className="full"
-                  placeholder="Anthropic||claude-sonnet-4-5"
-                  value={draft.router_code ?? ""}
-                  onChange={(e) => setDraft((d) => ({ ...d, router_code: e.target.value }))}
-                />
-              </label>
-            </>
-          )}
-          <div className="provider-hint">{t.routerHint}</div>
-
-          <div className="section-label">{t.updateTitle}</div>
-          <UpdatePanel />
         </div>
 
         {error && <div className="form-error">{error}</div>}
 
         <div className="modal-actions">
-          <button className="ghost" onClick={closeSettings}>
+          <button type="button" className="ghost" onClick={closeSettings}>
             {t.cancel}
           </button>
-          <button className="primary" onClick={() => void save()}>
+          <button type="button" className="primary" onClick={() => void save()}>
             {t.save}
           </button>
         </div>
@@ -825,9 +1342,9 @@ export function SettingsModal() {
   );
 }
 
-function cleanModels(draft: Settings) {
+function cleanModels(providers: ProviderConfig[]) {
   const pairs: { provider: string; model: string }[] = [];
-  for (const p of draft.providers) {
+  for (const p of providers) {
     const models = Array.isArray(p.models) ? p.models : [];
     for (const m of models) {
       const mm = typeof m === "string" ? m.trim() : "";

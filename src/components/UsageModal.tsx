@@ -1,23 +1,8 @@
+import { useEffect } from "react";
 import { useStore, useT } from "../store";
 import { Icon } from "./Icon";
+import { fmtTokens, fmtCost, fmtTime } from "../utils/format";
 import type { ModelUsage, SessionUsage } from "../types";
-
-function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
-}
-
-function fmtCost(usd: number): string {
-  if (usd >= 1) return `$${usd.toFixed(2)}`;
-  if (usd >= 0.01) return `$${usd.toFixed(3)}`;
-  return `$${usd.toFixed(4)}`;
-}
-
-function fmtTime(ts: string): string {
-  const d = new Date(ts);
-  return isNaN(d.getTime()) ? ts : d.toLocaleTimeString();
-}
 
 function StatTile({ label, value }: { label: string; value: string }) {
   return (
@@ -28,11 +13,7 @@ function StatTile({ label, value }: { label: string; value: string }) {
   );
 }
 
-function BreakTable({
-  rows,
-}: {
-  rows: { key: string; mu: ModelUsage }[];
-}) {
+function BreakTable({ rows }: { rows: { key: string; mu: ModelUsage }[] }) {
   const t = useT();
   if (rows.length === 0) return <div className="usage-empty">{t.usageNoData}</div>;
   return (
@@ -66,6 +47,15 @@ export function UsageModal() {
   const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
   const closeUsage = useStore((s) => s.closeUsage);
   const usage: SessionUsage | undefined = data?.session.usage;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeUsage();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [closeUsage]);
+
   if (!usage) return null;
 
   const requests = usage.requests ?? 0;
@@ -78,8 +68,13 @@ export function UsageModal() {
   return (
     <div className="overlay" onClick={closeUsage}>
       <div className="modal usage-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-title">
-          <Icon name="checklist" size={17} /> {t.usageTitle}
+        <div className="modal-head">
+          <div className="modal-title">
+            <Icon name="checklist" size={17} /> {t.usageTitle}
+          </div>
+          <button type="button" className="icon-btn" onClick={closeUsage} aria-label={t.close}>
+            <Icon name="close" size={16} />
+          </button>
         </div>
 
         <div className="usage-tiles">
@@ -114,8 +109,8 @@ export function UsageModal() {
         )}
 
         <div className="modal-actions">
-          <button className="ghost" onClick={closeUsage}>
-            {t.cancel}
+          <button type="button" className="ghost" onClick={closeUsage}>
+            {t.close}
           </button>
         </div>
       </div>

@@ -3,7 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { dict, type T } from "./i18n";
+import { dict, type T, detectLang, persistLang, type Lang } from "./i18n";
+import { logDiagnostic } from "./utils/diagnostics";
 import type {
   AgentInfo,
   AgentStatus,
@@ -19,9 +20,42 @@ import type {
   TodoItem,
   UpdateState,
 } from "./types";
-import { detectLang, persistLang, type Lang } from "./i18n";
 
 export type Theme = "light" | "dark";
+export type AgentMode = "build" | "plan" | "review";
+export type FontScale = "compact" | "normal" | "comfort";
+
+function detectStarred(): string[] {
+  try {
+    const raw = localStorage.getItem("bytw.starred");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function detectBool(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key);
+    if (v === "1") return true;
+    if (v === "0") return false;
+  } catch {
+    /* ignore */
+  }
+  return fallback;
+}
+
+function detectFontScale(): FontScale {
+  try {
+    const v = localStorage.getItem("bytw.fontScale");
+    if (v === "compact" || v === "normal" || v === "comfort") return v;
+  } catch {
+    /* ignore */
+  }
+  return "normal";
+}
+
 
 let pendingUpdate: Update | null = null;
 
@@ -29,7 +63,7 @@ function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-function detectAgent(): string {
+function detectAgent(): AgentMode {
   try {
     const saved = localStorage.getItem("bytw.agent");
     if (saved === "build" || saved === "plan" || saved === "review") return saved;
@@ -47,6 +81,18 @@ function detectTheme(): Theme {
     /* ignore */
   }
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function detectSidebarOpen(): boolean {
+  if (typeof window !== "undefined" && window.innerWidth <= 860) return false;
+  try {
+    const saved = localStorage.getItem("bytw.sidebar");
+    if (saved === "0") return false;
+    if (saved === "1") return true;
+  } catch {
+    /* ignore */
+  }
+  return true;
 }
 
 export interface StreamTool {
@@ -81,8 +127,14 @@ interface Store {
   permissionReq: PermissionRequest | null;
   settingsOpen: boolean;
   usageOpen: boolean;
+  sidebarOpen: boolean;
+  starredIds: string[];
+  thinkMax: boolean;
+  fontScale: FontScale;
+  sendOnEnter: boolean;
+  reducedMotion: boolean;
   selectedModel: { provider: string; model: string } | null;
-  selectedAgent: string;
+  selectedAgent: AgentMode;
   agents: AgentInfo[];
   /** Slash commands available in the active session's project. */
   commands: SlashCommand[];
@@ -95,8 +147,16 @@ interface Store {
   toggleLang: () => void;
   theme: Theme;
   toggleTheme: () => void;
+  toggleSidebar: () => void;
+  setSidebarOpen: (open: boolean) => void;
+  toggleStar: (id: string) => void;
+  toggleThinkMax: () => void;
+  setFontScale: (scale: FontScale) => void;
+  setSendOnEnter: (v: boolean) => void;
+  setReducedMotion: (v: boolean) => void;
 
   init: () => Promise<void>;
+  cleanup: () => void;
   refreshSettings: () => Promise<void>;
   refreshSessions: () => Promise<void>;
   selectSession: (id: string) => Promise<void>;
@@ -134,6 +194,12 @@ export const useStore = create<Store>()((set, get) => ({
   permissionReq: null,
   settingsOpen: false,
   usageOpen: false,
+  sidebarOpen: detectSidebarOpen(),
+  starredIds: detectStarred(),
+  thinkMax: detectBool("bytw.thinkMax", false),
+  fontScale: detectFontScale(),
+  sendOnEnter: detectBool("bytw.sendOnEnter", true),
+  reducedMotion: detectBool("bytw.reducedMotion", false),
   selectedModel: null,
   selectedAgent: detectAgent(),
   agents: [],
@@ -159,6 +225,87 @@ export const useStore = create<Store>()((set, get) => ({
       /* ignore */
     }
     set({ theme });
+  },
+
+  toggleSidebar: () => {
+    const next = !get().sidebarOpen;
+    try {
+      localStorage.setItem("bytw.sidebar", next ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    set({ sidebarOpen: next });
+  },
+
+  setSidebarOpen: (open) => {
+    try {
+      localStorage.setItem("bytw.sidebar", open ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    set({ sidebarOpen: open });
+  },
+
+  toggleStar: (id) => {
+    set((st) => {
+      const has = st.starredIds.includes(id);
+      const next = has ? st.starredIds.filter((x) => x !== id) : [id, ...st.starredIds];
+      try {
+        localStorage.setItem("bytw.starred", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return { starredIds: next };
+    });
+  },
+
+  toggleThinkMax: () => {
+    const next = !get().thinkMax;
+    try {
+      localStorage.setItem("bytw.thinkMax", next ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    set({ thinkMax: next });
+  },
+
+  setFontScale: (scale) => {
+    try {
+      localStorage.setItem("bytw.fontScale", scale);
+    } catch {
+      /* ignore */
+    }
+    set({ fontScale: scale });
+  },
+
+  setSendOnEnter: (v) => {
+    try {
+      localStorage.setItem("bytw.sendOnEnter", v ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    set({ sendOnEnter: v });
+  },
+
+  setReducedMotion: (v) => {
+    try {
+      localStorage.setItem("bytw.reducedMotion", v ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    set({ reducedMotion: v });
+  },
+
+  cleanup: () => {
+    for (const fn of unlisteners) {
+      try {
+        fn();
+      } catch {
+        /* ignore */
+      }
+    }
+    unlisteners = [];
+    booted = false;
   },
 
   init: async () => {
@@ -187,13 +334,18 @@ export const useStore = create<Store>()((set, get) => ({
     // Silent update probe on startup (desktop builds only).
     if (isTauri()) void get().checkUpdate();
 
+    // Functional update prevents lost writes when stream events arrive back-to-back.
     const upd = (sessionId: string, patch: (d: SessionData) => SessionData) => {
-      const d = get().data[sessionId];
-      if (!d) return;
-      set({ data: { ...get().data, [sessionId]: patch(d) } });
+      set((st) => {
+        const d = st.data[sessionId];
+        if (!d) return st;
+        return { data: { ...st.data, [sessionId]: patch(d) } };
+      });
     };
 
-    unlisteners.push(
+    const nextListeners: UnlistenFn[] = [];
+
+    nextListeners.push(
       await listen<{ session: string; delta: string }>("agent://token", (e) => {
         const { session, delta } = e.payload;
         upd(session, (d) => ({
@@ -207,27 +359,29 @@ export const useStore = create<Store>()((set, get) => ({
       }),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<{ session: string; id?: string; delta: string }>("agent://reasoning", (e) => {
         const { session, delta, id } = e.payload;
         if (id) return; // subagent reasoning stays out of the main stream
         upd(session, (d) => ({
           ...d,
-          stream: d.stream
-            ? { ...d.stream, reasoning: (d.stream.reasoning ?? "") + delta }
-            : d.stream,
+          stream: {
+            text: d.stream?.text ?? "",
+            reasoning: (d.stream?.reasoning ?? "") + delta,
+            tools: d.stream?.tools ?? [],
+          },
         }));
       }),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<{ session: string; todos: TodoItem[] }>("agent://todos", (e) => {
         const { session, todos } = e.payload;
         upd(session, (d) => ({ ...d, session: { ...d.session, todos } }));
       }),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<{ session: string; id: string; name: string; input: unknown }>(
         "agent://tool-start",
         (e) => {
@@ -247,7 +401,7 @@ export const useStore = create<Store>()((set, get) => ({
       ),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<{ session: string; id: string; output: string; is_error: boolean }>(
         "agent://tool-end",
         (e) => {
@@ -267,7 +421,7 @@ export const useStore = create<Store>()((set, get) => ({
       ),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<{ session: string; id: string; delta: string }>(
         "agent://task-progress",
         (e) => {
@@ -287,12 +441,13 @@ export const useStore = create<Store>()((set, get) => ({
       ),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<{ session: string; message: Message }>("agent://message-complete", (e) => {
         const { session, message } = e.payload;
         upd(session, (d) => {
           const isAssistant = message.role === "assistant";
-          const skip = message.role === "user" && message.blocks.every((b) => b.type === "tool_result");
+          const skip =
+            message.role === "user" && message.blocks.every((b) => b.type === "tool_result");
           const messages = skip ? d.session.messages : [...d.session.messages, message];
           return {
             ...d,
@@ -304,13 +459,13 @@ export const useStore = create<Store>()((set, get) => ({
       }),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<{ session: string; state: AgentStatus }>("agent://status", (e) => {
         upd(e.payload.session, (d) => ({ ...d, status: e.payload.state }));
       }),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<{
         session: string;
         usage: SessionUsage;
@@ -323,17 +478,30 @@ export const useStore = create<Store>()((set, get) => ({
       }),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<PermissionRequest>("agent://permission-request", (e) => {
         set({ permissionReq: e.payload });
       }),
     );
 
-    unlisteners.push(
+    nextListeners.push(
       await listen<{ session: string; message: string }>("agent://error", (e) => {
         showError(e.payload.message);
       }),
     );
+
+    // If cleanup() ran while awaiting listeners, immediately dispose newly registered ones.
+    if (!booted) {
+      for (const fn of nextListeners) {
+        try {
+          fn();
+        } catch {
+          /* ignore */
+        }
+      }
+      return;
+    }
+    unlisteners.push(...nextListeners);
   },
 
   refreshSettings: async () => {
@@ -353,23 +521,27 @@ export const useStore = create<Store>()((set, get) => ({
   selectSession: async (id) => {
     const session = await invoke<Session | null>("get_session", { id });
     if (!session) return;
-    set({
+    set((st) => ({
       activeId: id,
-      data: { ...get().data, [id]: { session, status: "idle", stream: null } },
-    });
+      data: {
+        ...st.data,
+        [id]: {
+          session,
+          status: st.data[id]?.status ?? "idle",
+          stream: st.data[id]?.stream ?? null,
+        },
+      },
+    }));
     await get().refreshCommands(session.cwd);
   },
 
   newSession: async () => {
-    // No folder picker — start chatting immediately (opencode-style). The
-    // working directory defaults to the last used one (or home) and can be
-    // changed any time from the top bar.
     const session = await invoke<Session>("create_session", { cwd: null });
     await get().refreshSessions();
-    set({
+    set((st) => ({
       activeId: session.id,
-      data: { ...get().data, [session.id]: { session, status: "idle", stream: null } },
-    });
+      data: { ...st.data, [session.id]: { session, status: "idle", stream: null } },
+    }));
     await get().refreshCommands(session.cwd);
   },
 
@@ -387,7 +559,18 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   renameSession: async (id, title) => {
-    await invoke("rename_session", { id, title });
+    const clean = title.trim();
+    if (!clean) return;
+    await invoke("rename_session", { id, title: clean });
+    set((st) => {
+      const cur = st.data[id];
+      return {
+        sessions: st.sessions.map((s) => (s.id === id ? { ...s, title: clean } : s)),
+        data: cur
+          ? { ...st.data, [id]: { ...cur, session: { ...cur.session, title: clean } } }
+          : st.data,
+      };
+    });
     await get().refreshSessions();
   },
 
@@ -397,7 +580,9 @@ export const useStore = create<Store>()((set, get) => ({
     const cwd = await invoke<string | null>("pick_folder");
     if (!cwd) return;
     const session = await invoke<Session>("set_session_cwd", { id, cwd });
-    set({ data: { ...get().data, [id]: { ...get().data[id], session } } });
+    set((st) => ({
+      data: { ...st.data, [id]: { ...st.data[id], session } },
+    }));
     await get().refreshCommands(cwd);
     await get().refreshSessions();
   },
@@ -429,12 +614,12 @@ export const useStore = create<Store>()((set, get) => ({
         agent: get().selectedAgent,
         attachments: hasAttachments ? attachments : null,
       });
-      set({
+      set((st) => ({
         data: {
-          ...get().data,
+          ...st.data,
           [id]: { session, status: "running", stream: null },
         },
-      });
+      }));
       get().refreshSessions().catch(() => {});
     } catch (e) {
       showError(String(e));
@@ -452,12 +637,12 @@ export const useStore = create<Store>()((set, get) => ({
         model: sel?.model ?? null,
         agent: get().selectedAgent,
       });
-      set({
+      set((st) => ({
         data: {
-          ...get().data,
+          ...st.data,
           [id]: { session, status: "running", stream: null },
         },
-      });
+      }));
       get().refreshSessions().catch(() => {});
     } catch (e) {
       showError(String(e));
@@ -475,10 +660,10 @@ export const useStore = create<Store>()((set, get) => ({
         provider: sel?.provider ?? null,
         model: sel?.model ?? null,
       });
-      const d = get().data[id];
-      if (d) {
-        set({ data: { ...get().data, [id]: { ...d, session } } });
-      }
+      set((st) => {
+        const d = st.data[id];
+        return d ? { data: { ...st.data, [id]: { ...d, session } } } : st;
+      });
       get().refreshSessions().catch(() => {});
     } catch (e) {
       showError(String(e));
@@ -517,8 +702,10 @@ export const useStore = create<Store>()((set, get) => ({
         sessionId: id,
         grant: grant ?? null,
       });
-      const d = get().data[id];
-      if (d) set({ data: { ...get().data, [id]: { ...d, session } } });
+      set((st) => {
+        const d = st.data[id];
+        return d ? { data: { ...st.data, [id]: { ...d, session } } } : st;
+      });
     } catch (e) {
       showError(String(e));
     }
@@ -533,7 +720,7 @@ export const useStore = create<Store>()((set, get) => ({
   setSelectedModel: (sel) => set({ selectedModel: sel }),
 
   setSelectedAgent: (name) => {
-    const clean = name === "plan" ? "plan" : "build";
+    const clean: AgentMode = name === "plan" || name === "review" ? name : "build";
     try {
       localStorage.setItem("bytw.agent", clean);
     } catch {
@@ -594,24 +781,22 @@ export const useStore = create<Store>()((set, get) => ({
       await update.downloadAndInstall((event) => {
         if (event.event === "Started") {
           total = event.data.contentLength;
-          set({
-            update: { ...get().update, phase: "downloading", total, downloaded: 0, progress: 0 },
-          });
+          set((st) => ({
+            update: { ...st.update, phase: "downloading", total, downloaded: 0, progress: 0 },
+          }));
         } else if (event.event === "Progress") {
           downloaded += event.data.chunkLength;
           const progress =
             total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : undefined;
-          set({ update: { ...get().update, downloaded, total, progress } });
+          set((st) => ({ update: { ...st.update, downloaded, total, progress } }));
         } else {
-          set({ update: { ...get().update, phase: "ready", progress: 100 } });
+          set((st) => ({ update: { ...st.update, phase: "ready", progress: 100 } }));
         }
       });
-      set({ update: { ...get().update, phase: "ready", progress: 100 } });
-      // Windows: the passive installer was launched and the app is exiting.
-      // macOS/Linux: relaunch picks up the freshly installed version.
+      set((st) => ({ update: { ...st.update, phase: "ready", progress: 100 } }));
       await relaunch();
     } catch (e) {
-      set({ update: { ...get().update, phase: "error", error: String(e) } });
+      set((st) => ({ update: { ...st.update, phase: "error", error: String(e) } }));
     }
   },
 
@@ -621,7 +806,8 @@ export const useStore = create<Store>()((set, get) => ({
   closeSettings: () => set({ settingsOpen: false }),
 }));
 
-export function showError(message: string) {
+export function showError(message: string, source = "app") {
+  logDiagnostic("error", source, message);
   set2({ lastError: message });
   if (errorTimer) clearTimeout(errorTimer);
   errorTimer = setTimeout(() => set2({ lastError: null }), 8000);

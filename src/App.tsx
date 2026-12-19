@@ -8,41 +8,81 @@ import { SettingsModal } from "./components/SettingsModal";
 import { UsageModal } from "./components/UsageModal";
 import { UpdateBanner } from "./components/UpdateUI";
 import { Palette } from "./components/Palette";
+import { Icon } from "./components/Icon";
 
 export default function App() {
   const init = useStore((s) => s.init);
+  const cleanup = useStore((s) => s.cleanup);
   const permissionReq = useStore((s) => s.permissionReq);
   const settingsOpen = useStore((s) => s.settingsOpen);
   const lastError = useStore((s) => s.lastError);
   const theme = useStore((s) => s.theme);
+  const fontScale = useStore((s) => s.fontScale);
+  const thinkMax = useStore((s) => s.thinkMax);
+  const reducedMotion = useStore((s) => s.reducedMotion);
   const usageOpen = useStore((s) => s.usageOpen);
+  const sidebarOpen = useStore((s) => s.sidebarOpen);
+  const toggleSidebar = useStore((s) => s.toggleSidebar);
+  const toggleThinkMax = useStore((s) => s.toggleThinkMax);
+  const newSession = useStore((s) => s.newSession);
+  const openSettings = useStore((s) => s.openSettings);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   useEffect(() => {
     void init();
-  }, [init]);
+    return () => {
+      cleanup();
+    };
+  }, [init, cleanup]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
-  // Ctrl+K command palette.
+  useEffect(() => {
+    document.documentElement.setAttribute("data-font", fontScale);
+  }, [fontScale]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-think-max", thinkMax ? "on" : "off");
+  }, [thinkMax]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-reduced-motion", reducedMotion ? "on" : "off");
+  }, [reducedMotion]);
+
+  // Global keyboard shortcuts: Ctrl+K palette, Ctrl+B sidebar, Ctrl+Shift+T Think Max, Ctrl+N new chat, Ctrl+, settings.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (mod && k === "k") {
         e.preventDefault();
         setPaletteOpen((v) => !v);
+      } else if (mod && k === "b") {
+        e.preventDefault();
+        toggleSidebar();
+      } else if (mod && e.shiftKey && k === "t") {
+        e.preventDefault();
+        toggleThinkMax();
+      } else if (mod && k === "n") {
+        e.preventDefault();
+        void newSession();
+      } else if (mod && e.key === ",") {
+        e.preventDefault();
+        openSettings();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [toggleSidebar, toggleThinkMax, newSession, openSettings]);
 
   return (
-    <div className="app">
+    <div className={`app${sidebarOpen ? "" : " sidebar-collapsed"}${thinkMax ? " think-max-active" : ""}`}>
       <Sidebar />
+      {sidebarOpen && <div className="sidebar-backdrop" onClick={toggleSidebar} />}
       <div className="main">
-        <TopBar />
+        <TopBar onOpenPalette={() => setPaletteOpen(true)} />
         <UpdateBanner />
         <Chat />
       </div>
@@ -50,7 +90,19 @@ export default function App() {
       {settingsOpen && <SettingsModal />}
       {usageOpen && <UsageModal />}
       {paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
-      {lastError && <div className="toast error">⚠ {lastError}</div>}
+      {lastError && (
+        <div className="toast error" role="alert">
+          <Icon name="warn" size={15} />
+          <span>{lastError}</span>
+          <button
+            type="button"
+            className="toast-action"
+            onClick={openSettings}
+          >
+            <Icon name="bug" size={13} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

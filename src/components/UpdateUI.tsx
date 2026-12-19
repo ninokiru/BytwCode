@@ -1,11 +1,7 @@
 import { useState } from "react";
 import { useStore, useT } from "../store";
-
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
+import { fmtBytes } from "../utils/format";
+import { Icon } from "./Icon";
 
 /** Slim banner above the chat when a signed update is available / installing. */
 export function UpdateBanner() {
@@ -23,15 +19,16 @@ export function UpdateBanner() {
           {t.updateAvailable}
           {update.version ? ` · v${update.version}` : ""}
         </span>
-        <button className="update-btn" onClick={() => void installUpdate()}>
+        <button type="button" className="update-btn" onClick={() => void installUpdate()}>
           {t.updateNow}
         </button>
         <button
-          className="icon-btn"
+          type="button"
+          className="icon-btn small"
           title={t.cancel}
           onClick={() => setDismissed(update.version ?? "")}
         >
-          ✕
+          <Icon name="close" size={13} />
         </button>
       </div>
     );
@@ -54,9 +51,7 @@ export function UpdateBanner() {
                 style={{ width: `${update.progress ?? 8}%` }}
               />
             </div>
-            {update.progress != null && (
-              <span className="update-pct">{update.progress}%</span>
-            )}
+            {update.progress != null && <span className="update-pct">{update.progress}%</span>}
           </>
         )}
       </div>
@@ -79,18 +74,16 @@ export function UpdatePanel() {
   return (
     <div className="update-panel">
       <div className="update-row">
-        <button className="ghost" onClick={() => void checkUpdate()} disabled={busy}>
+        <button type="button" className="ghost" onClick={() => void checkUpdate()} disabled={busy}>
           {update.phase === "checking" ? t.updateChecking : t.checkUpdate}
         </button>
         {update.phase === "available" && (
-          <button className="primary" onClick={() => void installUpdate()}>
+          <button type="button" className="primary" onClick={() => void installUpdate()}>
             {t.updateNow}
             {update.version ? ` v${update.version}` : ""}
           </button>
         )}
-        {update.currentVersion && (
-          <span className="update-current">v{update.currentVersion}</span>
-        )}
+        {update.currentVersion && <span className="update-current">v{update.currentVersion}</span>}
       </div>
 
       {update.phase === "up-to-date" && <div className="update-hint">{t.updateUpToDate}</div>}

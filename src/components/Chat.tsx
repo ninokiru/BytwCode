@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useStore, useT } from "../store";
 import { Mark } from "./Mark";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 import type { ImageAttachment, Message } from "../types";
 import { Markdown } from "./Markdown";
 import { MessageView, type ToolResults } from "./MessageView";
@@ -37,21 +37,30 @@ export function Composer({ centered }: { centered?: boolean }) {
   const compacting = useStore((s) => s.compacting);
   const send = useStore((s) => s.send);
   const compact = useStore((s) => s.compact);
+  const thinkMax = useStore((s) => s.thinkMax);
+  const toggleThinkMax = useStore((s) => s.toggleThinkMax);
+  const sendOnEnter = useStore((s) => s.sendOnEnter);
   const [draft, setDraft] = useState("");
   const [atts, setAtts] = useState<PendingImage[]>([]);
   const [slashIdx, setSlashIdx] = useState(0);
   const [fileSugs, setFileSugs] = useState<string[]>([]);
   const [fileIdx, setFileIdx] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const waiting = data?.status === "waiting_permission";
-  // Composer stays open while the agent runs — messages typed then are queued
-  // and picked up by the running turn instead of blocking the user.
   const locked = waiting || compacting;
   const running = data?.status === "running";
   const cwd = data?.session.cwd ?? "";
 
-  // "/" prefix -> slash command suggestions
+  // Auto-resize textarea height cleanly up to max-height.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [draft, centered]);
+
   const slashQuery = useMemo(() => {
     if (!draft.startsWith("/")) return null;
     const m = draft.match(/^\/([^\s]*)$/);
@@ -65,7 +74,6 @@ export function Composer({ centered }: { centered?: boolean }) {
       .slice(0, 8);
   }, [slashQuery, commands, locked]);
 
-  // "@" token -> project file suggestions
   const atQuery = useMemo(() => {
     const m = draft.match(/(?:^|\s)@([^\s@]*)$/);
     return m ? m[1] : null;
@@ -108,8 +116,8 @@ export function Composer({ centered }: { centered?: boolean }) {
       reader.onload = () => {
         const res = typeof reader.result === "string" ? reader.result : "";
         const comma = res.indexOf(",");
-        const data = comma >= 0 ? res.slice(comma + 1) : "";
-        if (!data) return;
+        const content = comma >= 0 ? res.slice(comma + 1) : "";
+        if (!content) return;
         setAtts((prev) => {
           if (prev.length >= MAX_IMAGES) return prev;
           return [
@@ -117,7 +125,7 @@ export function Composer({ centered }: { centered?: boolean }) {
             {
               id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
               media_type: f.type || "image/png",
-              data,
+              data: content,
             },
           ];
         });
@@ -128,6 +136,7 @@ export function Composer({ centered }: { centered?: boolean }) {
 
   const applySlash = (name: string) => {
     setDraft(`/${name} `);
+    textareaRef.current?.focus();
   };
 
   const applyFile = (path: string) => {
@@ -136,6 +145,7 @@ export function Composer({ centered }: { centered?: boolean }) {
     const before = draft.slice(0, draft.length - m[1].length - 1);
     setDraft(`${before}@${path} `);
     setFileSugs([]);
+    textareaRef.current?.focus();
   };
 
   const doSend = (text?: string) => {
@@ -197,6 +207,7 @@ export function Composer({ centered }: { centered?: boolean }) {
                   applyFile(p);
                 }}
               >
+                <Icon name="file" size={13} />
                 <span className="menu-name">@{p}</span>
               </button>
             ))}
@@ -213,14 +224,14 @@ export function Composer({ centered }: { centered?: boolean }) {
                   title={t.removeImage}
                   onClick={() => setAtts((prev) => prev.filter((x) => x.id !== a.id))}
                 >
-                  ✕
+                  <Icon name="close" size={11} strokeWidth={2.2} />
                 </button>
               </div>
             ))}
           </div>
         )}
         <div
-          className="composer-box"
+          className={`composer-box${running ? " is-running" : ""}${thinkMax ? " think-max" : ""}`}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
@@ -245,9 +256,10 @@ export function Composer({ centered }: { centered?: boolean }) {
             disabled={locked}
             onClick={() => fileInput.current?.click()}
           >
-            📎
+            <Icon name="clip" size={16} />
           </button>
           <textarea
+            ref={textareaRef}
             value={draft}
             placeholder={locked ? t.composerBusy : running ? t.composerQueued : t.composerIdle}
             disabled={locked}
@@ -314,7 +326,7 @@ export function Composer({ centered }: { centered?: boolean }) {
                   return;
                 }
               }
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && (sendOnEnter ? !e.shiftKey : (e.ctrlKey || e.metaKey))) {
                 e.preventDefault();
                 doSend();
               }
@@ -322,14 +334,25 @@ export function Composer({ centered }: { centered?: boolean }) {
             rows={centered ? 2 : 1}
           />
           <button
+            type="button"
+            className={`think-max-btn${thinkMax ? " active" : ""}`}
+            title="Think Max (Ctrl+Shift+T)"
+            onClick={toggleThinkMax}
+          >
+            <Icon name="sparkles" size={14} />
+            <span className="think-max-label">Max</span>
+          </button>
+          <button
+            type="button"
             className="send-btn"
             onClick={() => doSend()}
             disabled={locked || (!draft.trim() && atts.length === 0)}
             aria-label={t.send}
           >
-            ↑
+            <Icon name="send" size={16} strokeWidth={2.2} />
           </button>
         </div>
+        {!centered && <div className="composer-hint">{t.composerHint}</div>}
       </div>
     </div>
   );
@@ -338,12 +361,18 @@ export function Composer({ centered }: { centered?: boolean }) {
 function SuggestionChips() {
   const t = useT();
   const send = useStore((s) => s.send);
-  const chips = [t.chip1, t.chip2, t.chip3, t.chip4];
+  const chips: { text: string; icon: IconName }[] = [
+    { text: t.chip1, icon: "search" },
+    { text: t.chip2, icon: "file" },
+    { text: t.chip3, icon: "warn" },
+    { text: t.chip4, icon: "checklist" },
+  ];
   return (
     <div className="chips">
       {chips.map((c) => (
-        <button key={c} className="chip" onClick={() => void send(c)}>
-          {c}
+        <button key={c.text} type="button" className="chip" onClick={() => void send(c.text)}>
+          <Icon name={c.icon} size={13} />
+          <span>{c.text}</span>
         </button>
       ))}
     </div>
@@ -372,16 +401,19 @@ export function Chat() {
     [data?.session.messages],
   );
 
+  // Explicit dependency array avoids running DOM scroll layout on unrelated renders.
+  const msgCount = data?.session.messages.length ?? 0;
+  const streamText = data?.stream?.text ?? "";
+  const streamReasoning = data?.stream?.reasoning ?? "";
+  const streamToolsCount = data?.stream?.tools.length ?? 0;
+
   useEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) {
       el.scrollTop = el.scrollHeight;
     }
-  });
+  }, [activeId, msgCount, streamText, streamReasoning, streamToolsCount, busy]);
 
-  // Task resume: last assistant message has tool_use blocks that never got a
-  // tool_result (app closed / turn killed mid-flight). MUST run on every
-  // render — a hook after the early return below crashes on session load.
   const interrupted = useMemo(() => {
     if (!data || busy) return false;
     const msgs = data.session.messages;
@@ -400,18 +432,22 @@ export function Chat() {
   if (!activeId || !data) {
     return (
       <div className="welcome">
-        <Mark className="welcome-logo" />
+        <div className="welcome-badge">
+          <Mark className="welcome-logo" />
+        </div>
         <h1>BytwCode</h1>
         <p className="tagline">{t.tagline}</p>
         <p className="welcome-pick">{t.pickFolderFirst}</p>
         <ol className="welcome-steps">
           <li>
             {settings && settings.providers.length > 0 ? (
-              t.step1done
+              <span className="step-done">
+                <Icon name="check" size={14} /> {t.step1done}
+              </span>
             ) : (
               <>
                 {t.step1}{" "}
-                <button className="link" onClick={openSettings}>
+                <button type="button" className="link" onClick={openSettings}>
                   {t.settings}
                 </button>
               </>
@@ -420,27 +456,41 @@ export function Chat() {
           <li>{t.step2}</li>
           <li>{t.step3}</li>
         </ol>
-        <button className="primary" onClick={() => void newSession()}>
-          {t.newChat}
+        <button type="button" className="primary welcome-cta" onClick={() => void newSession()}>
+          <Icon name="plus" size={15} />
+          <span>{t.newChat}</span>
         </button>
       </div>
     );
   }
 
   const visible = data.session.messages.filter(
-    (m) => !(m.role === "user" && m.blocks.every((b) => b.type === "tool_result") && m.blocks.length > 0),
+    (m) =>
+      !(
+        m.role === "user" &&
+        m.blocks.every((b) => b.type === "tool_result") &&
+        m.blocks.length > 0
+      ),
   );
 
-  // ChatGPT-style empty state: greeting + centered composer
   if (visible.length === 0 && !data.stream) {
     return (
       <div className="thread">
         <div className="greeting-wrap">
+          <div className="greeting-mark">
+            <Mark className="welcome-logo" />
+          </div>
           <h1 className="greeting">{t.greeting}</h1>
           <Composer centered />
           <SuggestionChips />
+          <div className="composer-hint center">{t.composerHint}</div>
         </div>
-        {busy && <div className="thinking center">{busyLabel}</div>}
+        {busy && (
+          <div className="thinking center">
+            <span className="thinking-dots" />
+            <span>{busyLabel}</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -449,8 +499,10 @@ export function Chat() {
     <div className="chat">
       {interrupted && (
         <div className="resume-bar">
-          <span className="resume-warn"><Icon name="warn" size={14} /> {t.resumeTitle}</span>
-          <button className="primary" onClick={() => void resumeTurn()}>
+          <span className="resume-warn">
+            <Icon name="warn" size={14} /> {t.resumeTitle}
+          </span>
+          <button type="button" className="primary" onClick={() => void resumeTurn()}>
             {t.resumeBtn}
           </button>
         </div>
@@ -487,13 +539,19 @@ export function Chat() {
           {data.stream && (
             <div className="msg assistant streaming">
               <div className="assistant-head">
-                <span className="avatar"><Mark /></span>
+                <span className="avatar">
+                  <Mark />
+                </span>
                 <span className="assistant-name">BytwCode</span>
+                <span className="stream-pill" />
               </div>
               <div className="msg-assistant-body">
                 {data.stream.reasoning && (
                   <details className="reasoning" open={!data.stream.text}>
-                    <summary>{t.reasoning}</summary>
+                    <summary>
+                      <Icon name="sparkles" size={13} />
+                      <span>{t.reasoning}</span>
+                    </summary>
                     <pre>{data.stream.reasoning}</pre>
                   </details>
                 )}
@@ -505,7 +563,12 @@ export function Chat() {
             </div>
           )}
 
-          {busy && !data.stream && <div className="thinking">{busyLabel}</div>}
+          {busy && !data.stream && (
+            <div className="thinking">
+              <span className="thinking-dots" />
+              <span>{busyLabel}</span>
+            </div>
+          )}
         </div>
       </div>
 

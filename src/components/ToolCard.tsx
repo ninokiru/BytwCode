@@ -68,14 +68,16 @@ function DiffBlock({ del, add }: { del: string; add: string }) {
   return (
     <div className="diff">
       {delCut.map((l, i) => (
-        <div key={`d${i}`} className="diff-del">- {l}</div>
+        <div key={`d${i}`} className="diff-del">
+          <span className="diff-sign">−</span> {l}
+        </div>
       ))}
       {addCut.map((l, i) => (
-        <div key={`a${i}`} className="diff-add">+ {l}</div>
+        <div key={`a${i}`} className="diff-add">
+          <span className="diff-sign">+</span> {l}
+        </div>
       ))}
-      {delLines.length + addLines.length > MAX_DIFF_LINES && (
-        <div className="diff-more">…</div>
-      )}
+      {delLines.length + addLines.length > MAX_DIFF_LINES && <div className="diff-more">…</div>}
     </div>
   );
 }
@@ -125,11 +127,14 @@ export function ToolCard({
   const dotClass = running ? "dot running" : isError ? "dot error" : "dot done";
   const live = running && progress ? progress : "";
   const liveClean = live.replace(/^\n+/, "");
+
   return (
-    <div className={`tool-card${isError && !running ? " tool-error" : ""}`}>
-      <button className="tool-head" onClick={() => setOpen(!open)}>
+    <div className={`tool-card${isError && !running ? " tool-error" : ""}${running ? " tool-running" : ""}`}>
+      <button type="button" className="tool-head" onClick={() => setOpen(!open)}>
         <span className={`tool-chevron${open ? " open" : ""}`}>▸</span>
-        <span className="tool-icon"><Icon name={TOOL_ICONS[name] ?? "code"} size={13} /></span>
+        <span className="tool-icon">
+          <Icon name={TOOL_ICONS[name] ?? "code"} size={13} />
+        </span>
         <span className="tool-name">{name}</span>
         <span className="tool-summary">{summarize(name, input)}</span>
         <span className={dotClass} />
