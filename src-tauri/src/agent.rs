@@ -1384,7 +1384,6 @@ pub async fn run_turn(
                 "Turn stopped after {max_steps} model steps (Settings → max steps). Continue with a follow-up message if more work is needed."
             );
             emit(&app, "agent://error", json!({ "session": sid, "message": msg }));
-            emit_deliverables(&app, &sid, &cwd).await;
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
             return;
         }
