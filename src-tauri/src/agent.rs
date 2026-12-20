@@ -553,7 +553,10 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     let starts: Vec<usize> = (0..messages.len())
         .filter(|&i| is_valid_start(&messages[i]))
         .collect();
-    let Some(&last_start) = starts.last() else {
+    // Shrink pass runs over the WHOLE history (from the first valid start),
+    // not just the newest turn — otherwise tool results in older turns are
+    // dropped wholesale instead of shrunk (priority: shrink before drop).
+    let Some(&base_start) = starts.first() else {
         return (messages.to_vec(), true);
     };
 
@@ -563,7 +566,7 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     // 2. Drop the oldest turns.
     // 3. Clamp remaining oversized blocks harder (final guard reports
     //    failure if even that cannot fit).
-    let kept_full = &messages[last_start..];
+    let kept_full = &messages[base_start..];
     let full_total: usize = kept_full.iter().map(message_tokens).sum();
     if full_total <= budget {
         return (kept_full.to_vec(), true);

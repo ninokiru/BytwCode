@@ -39,6 +39,9 @@ All notable changes to **BytwCode** — latest first.
   Vietnamese / JSON density), budget math (reserve cap, insufficient state),
   turn-integrity of compaction cuts, paste clamping and tool-result
   shrinking; `cargo test` now runs in CI on Linux too.
+- **Context engine review fixes** — (also: the shrink pass now covers the
+  whole history from the first valid turn, so older tool results get shrunk
+  instead of being dropped wholesale with their turn)
 - **Context engine review fixes** — (also: the oversized-block clamp cap now
   scales with the history budget instead of a fixed 40k chars, so small
   windows still fit after clamping)
