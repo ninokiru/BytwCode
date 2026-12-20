@@ -18,10 +18,12 @@ fn emit(app: &AppHandle, event: &str, payload: Value) {
     let _ = app.emit(event, payload);
 }
 
-/// True when messages are queued in memory OR appended to the session on disk
-/// after the in-memory snapshot was taken. The turn loop picks queued messages
-/// up instead of going idle.
-fn has_queued(app: &AppHandle, state: &AppState, sid: &str, snapshot_len: usize) -> bool {
+/// Atomically checks whether any messages are queued (in RAM or on disk) and,
+/// if none, releases `sid` from `busy_sessions` while holding both locks in the
+/// same order as `send_message()` (`busy_sessions` -> `pending_messages`).
+/// Returns `true` if queued messages exist (caller should `continue`).
+fn try_release_if_idle(app: &AppHandle, state: &AppState, sid: &str, snapshot_len: usize) -> bool {
+    let mut busy = state.busy_sessions.lock().unwrap();
     let mem_queued = state
         .pending_messages
         .lock()
@@ -32,11 +34,16 @@ fn has_queued(app: &AppHandle, state: &AppState, sid: &str, snapshot_len: usize)
     if mem_queued {
         return true;
     }
-    store::load_session(app, sid)
+    let disk_queued = store::load_session(app, sid)
         .ok()
         .flatten()
         .map(|s| s.messages.len() > snapshot_len)
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if disk_queued {
+        return true;
+    }
+    busy.remove(sid);
+    false
 }
 
 /// Claims `paths` for this session — refuses any path already held by a
@@ -1475,7 +1482,7 @@ pub async fn run_turn(
             });
         }
         if blocks.is_empty() {
-            if has_queued(&app, &state, &sid, session.messages.len()) {
+            if try_release_if_idle(&app, &state, &sid, session.messages.len()) {
                 continue;
             }
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
@@ -1494,7 +1501,7 @@ pub async fn run_turn(
 
         // 5. Execute tool calls
         if outcome.tool_calls.is_empty() {
-            if has_queued(&app, &state, &sid, session.messages.len()) {
+            if try_release_if_idle(&app, &state, &sid, session.messages.len()) {
                 continue;
             }
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
