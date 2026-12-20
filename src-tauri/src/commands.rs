@@ -346,31 +346,9 @@ pub async fn compact_session(
 ) -> Result<Session, String> {
     let mut session =
         store::load_session(&app, &session_id)?.ok_or_else(|| "session not found".to_string())?;
-    if session.messages.len() <= 2 {
-        return Err("Not enough history to compact yet.".to_string());
-    }
-    let cut = crate::compact::pick_cut(&session.messages, 4);
-    if cut == 0 {
-        return Err("Nothing older to compact yet — send a few more messages first.".to_string());
-    }
     let settings = store::load_settings(&app)?;
     let (cfg, model_name) = resolve_provider_model(&settings, provider, model)?;
-    let transcript = crate::compact::transcript(&session.messages[..cut], 1_500, 80_000);
-    let summary = crate::compact::summarize(&cfg, &model_name, &transcript).await?;
-
-    let mut new_messages: Vec<Message> = Vec::new();
-    new_messages.push(Message::new(
-        Role::User,
-        vec![Block::text(format!(
-            "[Summary of earlier conversation — {cut} messages were compacted to save context]\n\n{summary}"
-        ))],
-    ));
-    new_messages.push(Message::new(
-        Role::Assistant,
-        vec![Block::text("Understood — continuing from that summary.")],
-    ));
-    new_messages.extend(session.messages[cut..].iter().cloned());
-    session.messages = new_messages;
+    crate::compact::compact_history(&mut session, &cfg, &model_name, 4).await?;
     session.updated_at = crate::models::now_rfc3339();
     store::save_session(&app, &session)?;
     Ok(session)
@@ -411,10 +389,19 @@ pub async fn respond_permission(
     approve: bool,
     always: bool,
     scoped: Option<bool>,
+    global: Option<bool>,
 ) -> Result<(), String> {
     let pending = state.pending.lock().unwrap().remove(&id);
     if let Some(p) = pending {
-        if approve && always {
+        if approve && always && global.unwrap_or(false) {
+            // "Always allow (global)": every session, until revoked in Settings.
+            if let Ok(mut settings) = store::load_settings(&app) {
+                if !settings.global_grants.contains(&p.tool) {
+                    settings.global_grants.push(p.tool.clone());
+                    let _ = store::save_settings(&app, &settings);
+                }
+            }
+        } else if approve && always {
             if let Some(key) = p.scoped.as_ref().filter(|_| scoped.unwrap_or(false)) {
                 if let Some(cwd) = key.strip_prefix("project::") {
                     // Project-level trust for `check_command` lives in Settings.

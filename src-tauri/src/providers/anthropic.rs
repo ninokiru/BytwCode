@@ -249,6 +249,7 @@ pub async fn stream(
     let mut stream = resp.bytes_stream();
     let mut sse = SseBuffer::new();
     let mut tool_indexes: HashSet<usize> = HashSet::new();
+    let mut usage: Option<crate::providers::Usage> = None;
 
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| format!("stream error: {e}"))?;
@@ -262,6 +263,29 @@ pub async fn stream(
             };
             let ev_type = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
             match ev_type {
+                "message_start" => {
+                    // Real prompt tokens as billed by the API (first chunk).
+                    let p = v["message"]["usage"]["input_tokens"].as_u64();
+                    if let Some(p) = p {
+                        usage = Some(crate::providers::Usage {
+                            prompt_tokens: p,
+                            completion_tokens: usage
+                                .map(|u| u.completion_tokens)
+                                .unwrap_or(0),
+                        });
+                    }
+                }
+                "message_delta" => {
+                    let c = v["usage"]["output_tokens"].as_u64();
+                    if let Some(c) = c {
+                        usage = Some(crate::providers::Usage {
+                            prompt_tokens: usage
+                                .map(|u| u.prompt_tokens)
+                                .unwrap_or(0),
+                            completion_tokens: c,
+                        });
+                    }
+                }
                 "content_block_start" => {
                     let idx = v["index"].as_u64().unwrap_or(0) as usize;
                     let cb = &v["content_block"];
@@ -324,6 +348,9 @@ pub async fn stream(
                     }
                 }
                 "message_stop" => {
+                    if let Some(u) = usage {
+                        tx.send(StreamEvent::Usage(u)).await.map_err(|e| e.to_string())?;
+                    }
                     tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;
                     return Ok(());
                 }
@@ -334,6 +361,9 @@ pub async fn stream(
                 _ => {}
             }
         }
+    }
+    if let Some(u) = usage {
+        tx.send(StreamEvent::Usage(u)).await.map_err(|e| e.to_string())?;
     }
     tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;
     Ok(())

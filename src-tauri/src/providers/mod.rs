@@ -18,8 +18,17 @@ pub enum StreamEvent {
     ToolUseStart { index: usize, id: String, name: String },
     ToolUseDelta { index: usize, json_fragment: String },
     ToolUseEnd { index: usize },
+    /// Real token counts as billed by the provider API (sent before Done
+    /// when the provider reports usage; None otherwise → estimated).
+    Usage(Usage),
     Done,
     Error(String),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Usage {
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -133,3 +133,51 @@ pub async fn summarize(
     }
     Ok(out)
 }
+
+/// Outcome of a successful history compaction.
+pub struct CompactOutcome {
+    /// The "[Summary of earlier conversation …]" user message.
+    pub summary_user: Message,
+    /// The assistant acknowledgement that follows it.
+    pub ack: Message,
+    /// How many older messages were folded into the summary.
+    pub cut: usize,
+}
+
+/// Summarizes everything except the last `keep` messages and rebuilds the
+/// session in place. Used by `/compact` and by the turn loop's automatic
+/// compaction under token pressure.
+pub async fn compact_history(
+    session: &mut Session,
+    cfg: &ProviderConfig,
+    model: &str,
+    keep: usize,
+) -> Result<CompactOutcome, String> {
+    if session.messages.len() <= keep + 1 {
+        return Err("Not enough history to compact yet.".to_string());
+    }
+    let cut = pick_cut(&session.messages, keep);
+    if cut == 0 {
+        return Err("Nothing older to compact yet.".to_string());
+    }
+    let transcript = transcript(&session.messages[..cut], 1_500, 80_000);
+    let summary = summarize(cfg, model, &transcript).await?;
+
+    let summary_user = Message::new(
+        Role::User,
+        vec![Block::text(format!(
+            "[Summary of earlier conversation — {cut} messages were compacted to save context]\n\n{summary}"
+        ))],
+    );
+    let ack = Message::new(
+        Role::Assistant,
+        vec![Block::text("Understood — continuing from that summary.")],
+    );
+
+    let mut new_messages: Vec<Message> = Vec::new();
+    new_messages.push(summary_user.clone());
+    new_messages.push(ack.clone());
+    new_messages.extend(session.messages[cut..].iter().cloned());
+    session.messages = new_messages;
+    Ok(CompactOutcome { summary_user, ack, cut })
+}

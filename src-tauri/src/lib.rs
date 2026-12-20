@@ -6,7 +6,9 @@ mod checkpoint;
 mod commands;
 mod compact;
 mod git;
+mod jobs;
 mod journal;
+pub mod mcp_server;
 mod mcp;
 mod models;
 mod project;
@@ -37,6 +39,8 @@ pub struct AppState {
     pub pending_questions: Mutex<HashMap<String, tokio::sync::oneshot::Sender<String>>>,
     /// Per-session repeat guard counters: session → (tool+input signature) → count.
     pub tool_repeats: Mutex<HashMap<String, HashMap<String, u32>>>,
+    /// Background shell jobs (bash_bg / job_* tools), keyed by job id.
+    pub jobs: crate::jobs::Registry,
 }
 
 impl AppState {
@@ -49,6 +53,7 @@ impl AppState {
             pending_messages: Mutex::new(HashMap::new()),
             pending_questions: Mutex::new(HashMap::new()),
             tool_repeats: Mutex::new(HashMap::new()),
+            jobs: std::sync::Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }

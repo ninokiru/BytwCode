@@ -252,11 +252,20 @@ fn progress_summary(tool: &str, input: &Value) -> String {
 
 /// Fetches the latest grants (respond_permission may have updated them on disk).
 fn fresh_grants(app: &AppHandle, session_id: &str) -> Vec<String> {
-    store::load_session(app, session_id)
+    let mut grants = store::load_session(app, session_id)
         .ok()
         .flatten()
         .map(|s| s.grants)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // Global "Always allow" grants (Settings) apply to every session.
+    if let Ok(settings) = store::load_settings(app) {
+        for g in settings.global_grants {
+            if !grants.contains(&g) {
+                grants.push(g);
+            }
+        }
+    }
+    grants
 }
 
 /// Lexically normalised absolute path (no filesystem access) used as the
@@ -496,6 +505,8 @@ fn compact_tool_results(messages: &[Message], budget: usize) -> Vec<Message> {
 
 struct StreamOutcome {
     text: String,
+    /// Real usage reported by the provider for this step, when available.
+    usage: Option<crate::providers::Usage>,
     /// Accumulated reasoning/thinking text for this step.
     thinking: String,
     /// Anthropic thinking signature (non-empty only when extended thinking was on).
@@ -560,6 +571,7 @@ async fn stream_step(
     let mut acc: HashMap<usize, (String, String, String)> = HashMap::new();
     let mut stream_err: Option<String> = None;
     let mut was_cancelled = false;
+    let mut usage: Option<crate::providers::Usage> = None;
 
     loop {
         let wake = tokio::select! {
@@ -611,6 +623,9 @@ async fn stream_step(
                 acc.entry(index).or_default().2.push_str(&json_fragment);
             }
             StreamEvent::ToolUseEnd { .. } => {}
+            StreamEvent::Usage(u) => {
+                usage = Some(u);
+            }
             StreamEvent::Done => break,
             StreamEvent::Error(msg) => {
                 stream_err = Some(msg);
@@ -635,6 +650,7 @@ async fn stream_step(
 
     StreamOutcome {
         text,
+        usage,
         thinking,
         signature,
         tool_calls,
@@ -844,6 +860,44 @@ async fn exec_tool(
                     .to_string(),
             );
         }
+    }
+    if tname == "bash_bg" {
+        let cmd = tinput
+            .get("command")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        if cmd.trim().is_empty() {
+            return Err("'command' is required.".to_string());
+        }
+        if let Some(hit) = tools::bash::blocked_reason(&cmd, &ctx.settings.command_blocklist) {
+            return Err(format!("Command blocked by Settings command_blocklist (matched '{hit}')."));
+        }
+        if !tools::bash::allowlisted(&cmd, &ctx.settings.bash_allowlist) {
+            return Err("Restricted bash mode: background jobs must also be allowlisted (Settings → bash allowlist).".to_string());
+        }
+        return crate::jobs::spawn(&ctx.state.jobs, &ctx.sid, &cmd, &ctx.cwd);
+    }
+    if tname == "job_list" {
+        return Ok(json!({ "jobs": crate::jobs::list(&ctx.state.jobs, &ctx.sid) }));
+    }
+    if tname == "job_output" {
+        let id = tinput.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let clear = tools::opt_bool(tinput, "clear");
+        return crate::jobs::output(&ctx.state.jobs, &ctx.sid, &id, clear)
+            .await
+            .map(|v| tools::cap_output(&v.to_string()));
+    }
+    if tname == "job_wait" {
+        let id = tinput.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let timeout = tinput.get("timeout_secs").and_then(|v| v.as_u64()).unwrap_or(60).min(600);
+        return crate::jobs::wait(&ctx.state.jobs, &ctx.sid, &id, timeout)
+            .await
+            .map(|v| tools::cap_output(&v.to_string()));
+    }
+    if tname == "job_cancel" {
+        let id = tinput.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        return crate::jobs::cancel(&ctx.state.jobs, &ctx.sid, &id).await;
     }
     if ctx.is_subagent && tools::is_gated(tname) {
         // Subagents never raise permission prompts (that would race with the
@@ -1303,6 +1357,7 @@ pub async fn run_turn(
     cancel: Arc<AtomicBool>,
     thinking_override: Option<u32>,
 ) {
+    let mut did_compact = false;
     let sid = session_id.clone();
     emit(&app, "agent://status", json!({ "session": sid, "state": "running" }));
 
@@ -1427,6 +1482,36 @@ pub async fn run_turn(
             system.push_str(crate::router::SMART_ADDENDUM);
         }
 
+        // Auto-compaction: when the estimated prompt is close to the model's
+        // context window, summarize older history once per turn (dsh-style).
+        if !did_compact && session.messages.len() > 8 && settings.context_limit > 0 {
+            let est = estimate_tokens(&system) as u64
+                + session.messages.iter().map(|m| message_tokens(m) as u64).sum::<u64>();
+            let threshold = ((settings.context_limit.max(4000) as f64) * 0.8) as u64;
+            if est > threshold {
+                match crate::compact::compact_history(
+                    &app,
+                    &mut session,
+                    &cfg,
+                    &model,
+                    4,
+                )
+                .await
+                {
+                    Ok(outcome) => {
+                        did_compact = true;
+                        session.updated_at = crate::models::now_rfc3339();
+                        let _ = store::save_session(&app, &session);
+                        emit(&app, "agent://message-complete", json!({ "session": sid, "message": outcome.summary_user.clone() }));
+                        emit(&app, "agent://message-complete", json!({ "session": sid, "message": outcome.ack.clone() }));
+                    }
+                    Err(e) => {
+                        emit(&app, "agent://error", json!({ "session": sid, "message": format!("auto-compact failed: {e}") }));
+                    }
+                }
+            }
+        }
+
         // 2. Stream from provider
         let mut outcome = stream_step(
             &app,
@@ -1521,17 +1606,22 @@ pub async fn run_turn(
             return;
         }
 
-        // 3b. Token/cost accounting (estimated from text, not provider billing).
-        let prompt_tokens = estimate_tokens(&system) as u64
-            + session.messages.iter().map(|m| message_tokens(m) as u64).sum::<u64>();
-        let mut completion_src = String::new();
-        completion_src.push_str(&outcome.text);
-        completion_src.push_str(&outcome.thinking);
-        for (_, name, input) in &outcome.tool_calls {
-            completion_src.push_str(name);
-            completion_src.push_str(&input.to_string());
-        }
-        let completion_tokens = estimate_tokens(&completion_src) as u64;
+        // 3b. Token/cost accounting — prefer the provider's real usage when
+        // it reported one; fall back to a text-length estimate otherwise.
+        let (prompt_tokens, completion_tokens) = if let Some(u) = outcome.usage {
+            (u.prompt_tokens, u.completion_tokens)
+        } else {
+            let p = estimate_tokens(&system) as u64
+                + session.messages.iter().map(|m| message_tokens(m) as u64).sum::<u64>();
+            let mut completion_src = String::new();
+            completion_src.push_str(&outcome.text);
+            completion_src.push_str(&outcome.thinking);
+            for (_, name, input) in &outcome.tool_calls {
+                completion_src.push_str(name);
+                completion_src.push_str(&input.to_string());
+            }
+            (p, estimate_tokens(&completion_src) as u64)
+        };
         let step_cost = crate::models::estimate_cost_usd(&model, prompt_tokens, completion_tokens);
         session.usage.prompt_tokens += prompt_tokens;
         session.usage.completion_tokens += completion_tokens;

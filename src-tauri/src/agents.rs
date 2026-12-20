@@ -46,14 +46,14 @@ static AGENTS: &[AgentDef] = &[
         name: "general",
         description: "General-purpose subagent for multi-step work (search, read, and — if the user already granted it — edit or run commands).",
         mode: "subagent",
-        tools: &["read", "glob", "grep", "list", "fetch", "web_search", "write", "edit", "multi_edit", "bash", "ask_user", "todo_write", "task", "find_symbol", "code_refs"],
+        tools: &["read", "glob", "grep", "list", "fetch", "web_search", "write", "edit", "multi_edit", "bash", "bash_bg", "job_list", "job_output", "job_wait", "job_cancel", "ask_user", "todo_write", "task", "find_symbol", "code_refs"],
         role_prompt: "You are a general-purpose subagent. Complete the delegated task end to end. Editing files or running shell commands only works if the user already approved that tool in this session; otherwise report exactly what needs to be run so the parent agent can ask the user.",
     },
     AgentDef {
         name: "tester",
         description: "Test-focused subagent — runs the project's tests/build (when the user granted bash), reads failures and reports a precise diagnosis.",
         mode: "subagent",
-        tools: &["read", "glob", "grep", "list", "fetch", "web_search", "bash", "ask_user", "todo_write", "task", "find_symbol", "code_refs"],
+        tools: &["read", "glob", "grep", "list", "fetch", "web_search", "bash", "bash_bg", "job_list", "job_output", "job_wait", "job_cancel", "ask_user", "todo_write", "task", "find_symbol", "code_refs"],
         role_prompt: "You are a test-runner subagent. Run the requested verification commands (only if the user already granted bash in this session), capture failures, and report: exact failing test/error text with file:line references, the minimal reproduction, and your best hypothesis for the root cause. Do not fix anything — the parent agent owns the patch.",
     },
     AgentDef {

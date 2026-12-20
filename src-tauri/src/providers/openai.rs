@@ -165,6 +165,22 @@ pub async fn stream(
         "stream": true,
         "messages": msgs,
     });
+    // Ask for real token usage on endpoints known to support stream_options
+    // (strict self-hosted servers like older Ollama/LM Studio builds omit it).
+    if matches!(
+        cfg.kind,
+        crate::models::ProviderKind::Openai
+            | crate::models::ProviderKind::Openrouter
+            | crate::models::ProviderKind::Groq
+            | crate::models::ProviderKind::Together
+            | crate::models::ProviderKind::Deepseek
+            | crate::models::ProviderKind::Qwen
+            | crate::models::ProviderKind::Glm
+            | crate::models::ProviderKind::Kimi
+            | crate::models::ProviderKind::Gemini
+    ) {
+        body["stream_options"] = json!({ "include_usage": true });
+    }
     if !tools.is_empty() {
         body["tools"] = json!(tools
             .iter()
@@ -227,6 +243,7 @@ pub async fn stream(
         }
     };
 
+    let mut usage: Option<crate::providers::Usage> = None;
     let mut stream = resp.bytes_stream();
     let mut sse = SseBuffer::new();
     let mut saw_finish = false;
@@ -246,13 +263,28 @@ pub async fn stream(
         let chunk = chunk.map_err(|e| format!("stream error: {e}"))?;
         for data in sse.push(&chunk) {
             if data == "[DONE]" {
-                tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;
+                if let Some(u) = usage {
+                    tx.send(StreamEvent::Usage(u)).await.map_err(|e| e.to_string())?;
+                }
+                if let Some(u) = usage {
+        tx.send(StreamEvent::Usage(u)).await.map_err(|e| e.to_string())?;
+    }
+    tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;
                 return Ok(());
             }
             let v: Value = match serde_json::from_str(&data) {
                 Ok(v) => v,
                 Err(_) => continue,
             };
+            if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
+                let p = u["prompt_tokens"].as_u64();
+                let c = u["completion_tokens"]
+                    .or(u["output_tokens"])
+                    .as_u64();
+                if let (Some(p), Some(c)) = (p, c) {
+                    usage = Some(crate::providers::Usage { prompt_tokens: p, completion_tokens: c });
+                }
+            }
             let Some(choice) = v["choices"].as_array().and_then(|c| c.first()) else {
                 continue;
             };
@@ -304,6 +336,9 @@ pub async fn stream(
                 saw_finish = true;
             }
         }
+    }
+    if let Some(u) = usage {
+        tx.send(StreamEvent::Usage(u)).await.map_err(|e| e.to_string())?;
     }
     tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;
     Ok(())

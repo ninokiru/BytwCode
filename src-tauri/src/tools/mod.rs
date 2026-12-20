@@ -183,6 +183,57 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
+            name: "bash_bg".into(),
+            description: "Start a long-running shell command in the background and return a job id immediately (builds, dev servers, installs). Check progress with job_output, block until done with job_wait, or stop it with job_cancel.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "command": { "type": "string", "description": "The command to run in the background" }
+                },
+                "required": ["command"]
+            }),
+        },
+        ToolDef {
+            name: "job_list".into(),
+            description: "List this session's background jobs with their ids, commands and states.".into(),
+            parameters: json!({ "type": "object", "properties": {} }),
+        },
+        ToolDef {
+            name: "job_output".into(),
+            description: "Read the output collected so far from a background job. Set clear=true to drain it after reading.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Job id" },
+                    "clear": { "type": "boolean", "description": "Clear the buffer after reading (default false)" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolDef {
+            name: "job_wait".into(),
+            description: "Wait for a background job to finish (or timeout) and return its output and exit code.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Job id" },
+                    "timeout_secs": { "type": "integer", "description": "Max seconds to wait (default 60, max 600)" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolDef {
+            name: "job_cancel".into(),
+            description: "Kill a running background job.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Job id" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolDef {
             name: "ask_user".into(),
             description: "Pause and ask the human a question when you need information or a decision you cannot resolve yourself. The run waits for their answer, which comes back as the tool result. Use sparingly: only for questions that genuinely block progress — everything else, decide yourself and state your assumption.".into(),
             parameters: json!({
@@ -273,6 +324,9 @@ pub async fn execute(name: &str, input: &Value, cwd: &str, restrict: bool) -> Re
         "edit" => fs::edit_file(input, cwd, restrict).await,
         "multi_edit" => fs::multi_edit(input, cwd, restrict).await,
         "bash" => bash::run_command(input, cwd).await,
+        "bash_bg" | "job_list" | "job_output" | "job_wait" | "job_cancel" => {
+            Err("job tools are handled by the agent loop".to_string())
+        }
         // Handled by the agent loop (pauses for a human answer) before this
         // dispatcher is ever reached.
         "ask_user" => Err("ask_user is handled by the agent loop".to_string()),
@@ -306,7 +360,7 @@ pub fn side_effect_class(tool: &str) -> &'static str {
 }
 
 pub fn is_gated(name: &str) -> bool {
-    matches!(name, "write" | "edit" | "multi_edit" | "bash")
+    matches!(name, "write" | "edit" | "multi_edit" | "bash" | "bash_bg")
 }
 
 pub fn req_str(input: &Value, key: &str) -> Result<String, String> {

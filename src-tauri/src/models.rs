@@ -327,6 +327,9 @@ pub struct ProviderConfig {
 pub struct Settings {
     #[serde(default)]
     pub providers: Vec<ProviderConfig>,
+    /// Tools approved for EVERY session ("Always allow (global)").
+    #[serde(default)]
+    pub global_grants: Vec<String>,
     #[serde(default)]
     pub default_provider: Option<String>,
     #[serde(default)]
