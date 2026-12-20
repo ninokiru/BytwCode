@@ -546,7 +546,10 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
         return (Vec::new(), true);
     }
     // Pass 0: clamp single oversized blocks (giant pastes, huge tool inputs).
-    let messages = clamp_oversized(messages, 40_000);
+    // The cap adapts to the budget (~4 chars/token, so budget*4 chars ≈ one
+    // full budget for ONE block) but never exceeds 40k chars.
+    let clamp_cap = (budget.saturating_mul(4)).clamp(8_000, 40_000);
+    let messages = clamp_oversized(messages, clamp_cap);
     let starts: Vec<usize> = (0..messages.len())
         .filter(|&i| is_valid_start(&messages[i]))
         .collect();

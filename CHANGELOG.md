@@ -39,6 +39,9 @@ All notable changes to **BytwCode** — latest first.
   Vietnamese / JSON density), budget math (reserve cap, insufficient state),
   turn-integrity of compaction cuts, paste clamping and tool-result
   shrinking; `cargo test` now runs in CI on Linux too.
+- **Context engine review fixes** — (also: the oversized-block clamp cap now
+  scales with the history budget instead of a fixed 40k chars, so small
+  windows still fit after clamping)
 - **Context engine review fixes** — compaction now compares history tokens
   against the history budget (not the whole request, which compacted too
   early when system+tools were large); the exact tokenizer mirrors the real
