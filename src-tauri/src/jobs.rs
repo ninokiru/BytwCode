@@ -71,7 +71,8 @@ pub fn spawn(
 
     let full_id = uuid::Uuid::new_v4().to_string();
     let id = full_id[..8].to_string();
-    let mut child = spawn_child(command, cwd)?;
+    let (child, output, state, exit_code) = spawn_child(command, cwd)?;
+    let mut child = child;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     if stdout.is_none() || stderr.is_none() {

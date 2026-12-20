@@ -279,8 +279,8 @@ pub async fn stream(
             if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
                 let p = u["prompt_tokens"].as_u64();
                 let c = u["completion_tokens"]
-                    .or(u["output_tokens"])
-                    .as_u64();
+                    .as_u64()
+                    .or_else(|| u["output_tokens"].as_u64());
                 if let (Some(p), Some(c)) = (p, c) {
                     usage = Some(crate::providers::Usage { prompt_tokens: p, completion_tokens: c });
                 }
