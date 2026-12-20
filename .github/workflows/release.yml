@@ -1,10 +1,16 @@
 name: Release
 
-# Auto-release on version bump. Version format: semver from
-# src-tauri/tauri.conf.json (bumped only when the owner says so) + a date
-# build code computed at build time, e.g. v0.0.1-B191226-beta
-# (B = Bytw, 19/12/2026). Release notes are extracted from CHANGELOG.md
-# (section "## v<VERSION> ..."), falling back to recent commits.
+# Auto-release on push. Version format: semver from src-tauri/tauri.conf.json
+# (bumped only when the owner says so) + a date build code computed at build
+# time, e.g. v0.0.1-B201226-1-beta (B = Bytw, 20/12/2026, build #1).
+# Release notes are extracted from CHANGELOG.md, falling back to recent commits.
+#
+# Robustness rules (learned the hard way):
+# - A published release with a healthy number of assets blocks same-day
+#   rebuilds. An INCOMPLETE release (0–2 assets — e.g. a failed build left it
+#   behind) does NOT block: the next run re-uploads into the SAME tag.
+# - If a build fails after creating the release, the failure step deletes it
+#   when it is still empty, so nothing stale is ever left behind.
 
 on:
   push:
@@ -16,6 +22,7 @@ permissions:
 
 env:
   RELEASE_SUFFIX: beta # drop (or set to rc) when leaving beta
+  MIN_ASSETS: 3 # a "complete" Windows build has 5 (exe+sig, msi+sig, latest.json)
 
 jobs:
   check-version:
@@ -24,6 +31,7 @@ jobs:
     outputs:
       version: ${{ steps.check.outputs.version }}
       should_release: ${{ steps.check.outputs.release }}
+      reuse_tag: ${{ steps.check.outputs.reuse_tag }}
     steps:
       - uses: actions/checkout@v5
       - id: check
@@ -32,20 +40,29 @@ jobs:
         run: |
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          RELEASE=yes
-          # Date-coded scheme: skip only when TODAY'S dated build for this
-          # version is already published (v$VERSION-B<DDMMYY>-*). Older
-          # releases and drafts never block; tomorrow gets a fresh code.
+          # Date-coded scheme: only TODAY'S dated build for this version is
+          # relevant. Older releases and drafts never block; tomorrow gets a
+          # fresh code.
           DATE=$(date -u +%d%m%y)
           ESCAPED_VERSION=$(printf '%s' "$VERSION" | sed 's/[.[\*^$()+?{|]/\\&/g')
-          PUBLISHED=$(gh api "repos/${{ github.repository }}/releases?per_page=100" \
-            -q '.[] | select(.draft == false) | .tag_name' \
-            | grep -cE "^v${ESCAPED_VERSION}-B${DATE}-" || true)
-          if [ "$PUBLISHED" != "0" ]; then
-            echo "a published build for v$VERSION B$DATE already exists — skip"
-            RELEASE=no
+          LIST=$(gh api "repos/${{ github.repository }}/releases?per_page=100" \
+            -q '.[] | select(.draft == false) | "\(.tag_name)|\(.assets | length)"' || true)
+          MATCH=$(printf '%s' "$LIST" | grep -E "^v${ESCAPED_VERSION}-B${DATE}-[0-9]+-" | head -1 || true)
+          RELEASE=yes
+          REUSE_TAG=""
+          if [ -n "$MATCH" ]; then
+            TAG_NOW="${MATCH%%|*}"
+            N_ASSETS="${MATCH##*|}"
+            if [ "$N_ASSETS" -ge "$MIN_ASSETS" ]; then
+              echo "a complete build for v$VERSION B$DATE already exists ($TAG_NOW, $N_ASSETS assets) — skip"
+              RELEASE=no
+            else
+              echo "incomplete release $TAG_NOW has $N_ASSETS assets — will re-upload into it"
+              REUSE_TAG="$TAG_NOW"
+            fi
           fi
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "reuse_tag=$REUSE_TAG" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build (${{ matrix.platform }})
@@ -62,21 +79,36 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.check-version.outputs.version }}
+          REUSE_TAG: ${{ needs.check-version.outputs.reuse_tag }}
+          SUFFIX: ${{ env.RELEASE_SUFFIX }}
         run: |
           DATE=$(date -u +%d%m%y)
-          PREFIX="v${VERSION}-B${DATE}-"
-          # Per-day build index: highest -N already used on the remote + 1.
-          # Numbers are never reused, even if an older release was deleted.
-          # Legacy numberless tags (…-B201226-beta) simply don't match the
-          # digit pattern; every pipe stage tolerates "no match" (pipefail).
-          LAST=$( { git ls-remote --tags origin "refs/tags/${PREFIX}*" || true; } \
-            | { grep -oE "${PREFIX}[0-9]+" || true; } \
-            | { grep -oE "[0-9]+$" || true; } \
-            | sort -n | tail -1 )
-          N=${LAST:-0}
-          N=$((N + 1))
-          echo "tag=${PREFIX}${N}-${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
-          echo "name=BytwCode v${VERSION} B${DATE}-${N} ${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
+          if [ -n "$REUSE_TAG" ]; then
+            # Resume an incomplete release: reuse its exact tag.
+            TAG="$REUSE_TAG"
+            S="${TAG#v}"                       # 0.0.1-B201226-4-beta
+            SEM="${S%%-*}"                     # 0.0.1
+            REST="${S#*-}"                     # B201226-4-beta
+            REST="${REST%-"$SUFFIX"}"          # B201226-4
+            NAME="BytwCode v$SEM $REST $SUFFIX (rebuild)"
+            echo "Resuming into existing tag $TAG"
+          else
+            PREFIX="v${VERSION}-B${DATE}-"
+            # Per-day build index: highest -N already used on the remote + 1.
+            # Numbers are never reused, even if an older release was deleted.
+            # Legacy numberless tags (…-B201226-beta) don't match the digit
+            # pattern; every pipe stage tolerates "no match" (pipefail).
+            LAST=$( { git ls-remote --tags origin "refs/tags/${PREFIX}*" || true; } \
+              | { grep -oE "${PREFIX}[0-9]+" || true; } \
+              | { grep -oE "[0-9]+$" || true; } \
+              | sort -n | tail -1 )
+            N=${LAST:-0}
+            N=$((N + 1))
+            TAG="${PREFIX}${N}-${SUFFIX}"
+            NAME="BytwCode v$VERSION B$DATE-$N $SUFFIX"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
       - id: notes
         shell: bash
         env:
@@ -126,21 +158,6 @@ jobs:
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId -q .databaseId > rel_id.txt
           echo "id=$(cat rel_id.txt)" >> "$GITHUB_OUTPUT"
 
-      # If the build fails AFTER the release object was created, remove the
-      # empty release + tag so the next push can rebuild the same -N (an
-      # empty published release would otherwise block every later run).
-      - name: Cleanup empty release on failure
-        if: failure()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.meta.outputs.tag }}
-        run: |
-          ASSETS=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets | length' 2>/dev/null || echo 0)
-          if [ "$ASSETS" = "0" ]; then
-            echo "build failed with an empty release — deleting $TAG"
-            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          fi
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -153,3 +170,19 @@ jobs:
           # NSIS setup.exe is preferred because updater installMode is "passive".
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
+
+      # If the build fails after the release object was created and nothing
+      # (or too little) was uploaded, remove it so nothing stale is left
+      # behind. Complete-enough releases stay for manual inspection.
+      - name: Cleanup incomplete release on failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          ASSETS=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets | length' 2>/dev/null || echo 0)
+          if [ "$ASSETS" -lt "$MIN_ASSETS" ]; then
+            echo "build failed with an incomplete release ($ASSETS assets) — deleting $TAG"
+            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          fi
