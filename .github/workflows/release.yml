@@ -126,6 +126,21 @@ jobs:
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId -q .databaseId > rel_id.txt
           echo "id=$(cat rel_id.txt)" >> "$GITHUB_OUTPUT"
 
+      # If the build fails AFTER the release object was created, remove the
+      # empty release + tag so the next push can rebuild the same -N (an
+      # empty published release would otherwise block every later run).
+      - name: Cleanup empty release on failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          ASSETS=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets | length' 2>/dev/null || echo 0)
+          if [ "$ASSETS" = "0" ]; then
+            echo "build failed with an empty release — deleting $TAG"
+            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          fi
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

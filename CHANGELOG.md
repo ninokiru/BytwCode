@@ -52,6 +52,9 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Release hardening** — a failed build now deletes the empty release + tag
+  it created, so one bad commit can no longer silently block all same-day
+  rebuilds; clippy collapsible-if warnings in the OpenAI stream fixed.
 - **Extra CI checks** — BOM/invalid-UTF-8 scan and a tracked-files secret
   scan (AGENTS.md rules 3 & 10 enforced automatically).
 - **Context diagnostics** — a slim bar above the conversation shows real

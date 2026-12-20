@@ -302,18 +302,19 @@ pub async fn stream(
                         .map_err(|e| e.to_string())?;
                 }
             }
-            if let Some(text) = delta["content"].as_str() {
-                if !text.is_empty() {
-                    tx.send(StreamEvent::TextDelta(text.to_string()))
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
+            if let Some(text) = delta["content"].as_str()
+                && !text.is_empty()
+            {
+                tx.send(StreamEvent::TextDelta(text.to_string()))
+                    .await
+                    .map_err(|e| e.to_string())?;
             }
             if let Some(tcs) = delta["tool_calls"].as_array() {
                 for tc in tcs {
                     let idx = tc["index"].as_u64().unwrap_or(0) as usize;
-                    if let Some(id) = tc["id"].as_str() {
-                        if !id.is_empty() {
+                    if let Some(id) = tc["id"].as_str()
+                        && !id.is_empty()
+                    {
                             tx.send(StreamEvent::ToolUseStart {
                                 index: idx,
                                 id: id.to_string(),
@@ -323,8 +324,9 @@ pub async fn stream(
                             .map_err(|e| e.to_string())?;
                         }
                     }
-                    if let Some(args) = tc["function"]["arguments"].as_str() {
-                        if !args.is_empty() {
+                    if let Some(args) = tc["function"]["arguments"].as_str()
+                        && !args.is_empty()
+                    {
                             tx.send(StreamEvent::ToolUseDelta { index: idx, json_fragment: args.to_string() })
                                 .await
                                 .map_err(|e| e.to_string())?;
