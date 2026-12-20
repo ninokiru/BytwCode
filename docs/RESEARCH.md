@@ -228,3 +228,64 @@ chiều **NeverAllow** (cấm cứng per-tool) — thứ tự ưu tiên xử lý
 | 8 | LLM-judged permission + verdict cache + untrusted label | Qwen + Goose | P2 |
 | 9 | Watch mode `// bytw:` | Aider | P2 |
 | 10 | Fork subagent, MCP instructions, architect mode | Qwen/Goose/Aider | P3 |
+
+---
+
+## Roadmap nâng cấp lớn (theo yêu cầu owner) — map sang plan
+
+### 0. SDK — "SDK?" 
+SDK cần một **giao diện lập trình ổn định** phía ngoài app. Hiện BytwCode có:
+MCP stdio server (`mcp-serve`) + Tauri IPC (chỉ dùng nội bộ). Đường đi khả thi:
+1. `bytwcode serve` — HTTP/WebSocket agent server trong chính exe (agent loop
+   chạy headless, session API: create/send/events/stream).
+2. SDK TypeScript (`@bytw/sdk`) gọi REST + SSE — mở cho IDE extension, bot,
+   CI pipeline.
+3. SDK dùng lại AgentWorkspace hiện có.
+Mức: **P2** (sau khi orchestrator ổn) — các agent khác (pi, opencode) đều đi
+đường này: core trước, SDK sau.
+
+### 1. Providers — ✅ ĐÃ LÀM (đợt này)
+102 presets trong `src/provider-presets.ts`: frontier labs, clouds Trung
+Quốc (Qianfan/Doubao/Hunyuan/StepFun/Yi/SenseNova...), inference clouds
+US/EU (Groq/Together/Fireworks/Cerebras/SambaNova/DeepInfra/Novita/Nebius...),
+aggregators (OpenRouter/HF/Vercel Gateway/AiHubMix...), 13 local runtimes
+(Ollama/LM Studio/vLLM/SGLang/llama.cpp/LocalAI/Jan/KoboldCpp/TGWUI/TabbyAPI/
+GPT4All...), custom slots. **Local model đã full** — cùng toolCalling/thinking
+như cloud (OpenAI-compat).
+
+### 2. Agent nâng cấp — orchestrator + parallel + dependencies
+Hiện có: parallel tool calls, `task` subagents chạy song song, file-claim
+locks (conflict cơ bản), repeat guard.
+Cần làm:
+- **Task dependency**: `task` nhận `depends_on: [task_id]` — subagent chờ kết
+  quả task trước; orchestrator trong run_turn schedule DAG.
+- **Subagent chuyên môn**: `.bytwcode/agents/*.md` (schema Claude Code/Qwen —
+  description, tools, model) — user tự thêm agent không cần compile (P1,
+  cheapest win).
+- **Conflict resolution**: file-claim đã chặn ghi đè; thêm retry-merge: khi
+  claim hết, agent được báo diff hiện tại để re-apply (P2).
+Mức: P1 (agents .md) → P2 (DAG).
+
+### 3. Hiểu code — LSP / graph / semantic search
+- **Incremental indexing**: ✅ đã có (mtime-based).
+- **Codebase graph + PageRank repo map**: theo RESEARCH.md (refs → graph →
+  personalized ranking) — P2, không cần LSP.
+- **Symbol references**: `code_refs` đã có (text-based). LSP thật
+  (rust-analyzer, tsserver) = spawn LSP server per-language trong core —
+  P2/P3, thêm nhiều phụ thuộc.
+- **Semantic search**: cần embeddings — local qua Ollama (`nomic-embed-text`)
+  hoặc API provider; index vector store cục bộ. P3 (chỉ làm khi repo map +
+  BM25 chưa đủ).
+
+### 4. Hệ sinh thái
+- **Skills**: ✅ `.bytwcode/skills/*.md` + `/name`.
+- **Custom tools**: ✅ MCP client (tools động) + MCP server mode.
+- **Plugin system**: MCP chính là plugin system chuẩn — không tự chế thêm.
+- **Custom agents**: P1 (mục 2).
+
+### 5. Desktop hoàn thiện
+- ✅ Checkpoints, diff review, session management, multi-session song song.
+- **Terminal tích hợp**: panel terminal (portable-pty crate) trong tab dưới
+  chat — P1, giá trị dùng thực cao.
+- **Multi-project / workspace**: nhiều thư mục trong 1 workspace + worktree
+  support — P2 (cần refactor session.cwd → session.workspaces[]).
