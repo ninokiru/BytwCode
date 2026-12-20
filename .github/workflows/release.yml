@@ -22,7 +22,6 @@ permissions:
 
 env:
   RELEASE_SUFFIX: beta # drop (or set to rc) when leaving beta
-  MIN_ASSETS: 3 # a "complete" Windows build has 5 (exe+sig, msi+sig, latest.json)
 
 jobs:
   check-version:
@@ -38,6 +37,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Completeness is judged by REQUIRED FILE NAMES, not a count — a
+          # failed build that managed 3-4 of 5 assets must not count as done.
+          # Required: latest.json, setup.exe(+.sig), msi(+.sig).
+          release_complete() {
+            local NAMES="$1"
+            [ -z "$NAMES" ] && return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q 'latest.json$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe.sig$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi.sig$' || return 1
+            return 0
+          }
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           # Date-coded scheme: only TODAY'S dated build for this version is
@@ -46,18 +63,18 @@ jobs:
           DATE=$(date -u +%d%m%y)
           ESCAPED_VERSION=$(printf '%s' "$VERSION" | sed 's/[.[\*^$()+?{|]/\\&/g')
           LIST=$(gh api "repos/${{ github.repository }}/releases?per_page=100" \
-            -q '.[] | select(.draft == false) | "\(.tag_name)|\(.assets | length)"' || true)
+            -q '.[] | select(.draft == false) | "\(.tag_name)|\([.assets[].name] | join(","))"' || true)
           MATCH=$(printf '%s' "$LIST" | grep -E "^v${ESCAPED_VERSION}-B${DATE}-[0-9]+-" | head -1 || true)
           RELEASE=yes
           REUSE_TAG=""
           if [ -n "$MATCH" ]; then
             TAG_NOW="${MATCH%%|*}"
-            N_ASSETS="${MATCH##*|}"
-            if [ "$N_ASSETS" -ge "$MIN_ASSETS" ]; then
-              echo "a complete build for v$VERSION B$DATE already exists ($TAG_NOW, $N_ASSETS assets) — skip"
+            NAMES="${MATCH#*|}"
+            if release_complete "$NAMES"; then
+              echo "a complete build for v$VERSION B$DATE already exists ($TAG_NOW) — skip"
               RELEASE=no
             else
-              echo "incomplete release $TAG_NOW has $N_ASSETS assets — will re-upload into it"
+              echo "incomplete release $TAG_NOW — will re-upload into it"
               REUSE_TAG="$TAG_NOW"
             fi
           fi
@@ -181,8 +198,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          ASSETS=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets | length' 2>/dev/null || echo 0)
-          if [ "$ASSETS" -lt "$MIN_ASSETS" ]; then
-            echo "build failed with an incomplete release ($ASSETS assets) — deleting $TAG"
+          release_complete() {
+            local NAMES="$1"
+            [ -z "$NAMES" ] && return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q 'latest.json$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe.sig$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi.sig$' || return 1
+            return 0
+          }
+          NAMES=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")' 2>/dev/null || echo "")
+          if ! release_complete "$NAMES"; then
+            echo "build failed with an incomplete release — deleting $TAG"
             gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
           fi

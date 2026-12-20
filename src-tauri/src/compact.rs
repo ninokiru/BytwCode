@@ -97,10 +97,15 @@ pub async fn summarize(
     cfg: &ProviderConfig,
     model: &str,
     transcript: &str,
+    context_limit: u32,
 ) -> Result<String, String> {
-    // Cap the summarizer input: 80k chars ≈ 20k tokens would itself blow
-    // small-context models. 24k chars ≈ ~6k tokens + 4k output fits 16k+.
-    let transcript = shorten_middle(transcript, 24_000);
+    // Model-aware budget (P2): the summarizer request itself must fit the
+    // model's window. ~4 chars/token ASCII-ish → transcript gets 2x the
+    // window in chars (≈ half the window in tokens), output gets 1/8.
+    // Clamps keep large models at the same 24k/4k as before.
+    let limit = (context_limit as usize).max(4_000);
+    let transcript = shorten_middle(transcript, (limit * 2).clamp(4_000, 24_000));
+    let max_output = ((limit / 8) as u32).clamp(512, 4_096);
     // Structured memory: a FIXED section schema instead of free-form prose.
     // Each section maps to a distinct retrieval need later — the model can
     // find "what changed", "what broke" and "what is next" without re-reading
@@ -121,7 +126,7 @@ pub async fn summarize(
             system.to_string(),
             msgs,
             Vec::new(),
-            4_096,
+            max_output,
             0,
             tx,
         )
@@ -162,6 +167,7 @@ pub async fn compact_history(
     cfg: &ProviderConfig,
     model: &str,
     keep: usize,
+    context_limit: u32,
 ) -> Result<CompactOutcome, String> {
     if session.messages.len() <= keep + 1 {
         return Err("Not enough history to compact yet.".to_string());

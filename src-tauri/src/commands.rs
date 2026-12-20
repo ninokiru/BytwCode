@@ -352,7 +352,13 @@ pub async fn compact_session(
         store::load_session(&app, &session_id)?.ok_or_else(|| "session not found".to_string())?;
     let settings = store::load_settings(&app)?;
     let (cfg, model_name) = resolve_provider_model(&settings, provider, model)?;
-    crate::compact::compact_history(&mut session, &cfg, &model_name, 4).await?;
+    let caps = crate::capabilities::resolve(&app, &model_name);
+    let context_limit = if caps.context_window > 0 {
+        settings.context_limit.min(caps.context_window)
+    } else {
+        settings.context_limit
+    };
+    crate::compact::compact_history(&mut session, &cfg, &model_name, 4, context_limit).await?;
     session.updated_at = crate::models::now_rfc3339();
     store::save_session(&app, &session)?;
     Ok(session)

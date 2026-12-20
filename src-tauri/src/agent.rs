@@ -1745,7 +1745,7 @@ pub async fn run_turn(
             let threshold = budget.compact_threshold();
             if est > threshold {
                 // keep the last 2 full turns, not 4 raw messages.
-                match crate::compact::compact_history(&mut session, &cfg, &model, 2).await
+                match crate::compact::compact_history(&mut session, &cfg, &model, 2, context_limit).await
                 {
                     Ok(outcome) => {
                         did_compact = true;

@@ -52,6 +52,12 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Release hardening (round 2)** — completeness is judged by the five
+  REQUIRED asset names (latest.json, setup.exe + .sig, msi + .sig) instead
+  of an asset count, so a failed build that uploaded 3-4 files can no longer
+  masquerade as done; the summarizer request now fits the model's window
+  (transcript + output caps derived from the context limit) and treats the
+  transcript as untrusted data (no instruction-following from history).
 - **Release hardening** — a failed build now deletes the empty release + tag
   it created, so one bad commit can no longer silently block all same-day
   rebuilds; clippy collapsible-if warnings in the OpenAI stream fixed.

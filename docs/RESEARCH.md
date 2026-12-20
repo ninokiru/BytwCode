@@ -123,3 +123,108 @@ chạy 1 turn với history hiện tại, output trả về như tool result.
 5. **P2 — LLM-judged auto permission** (Qwen): tier 2 sau heuristic.
 6. **P3 — MCP server instructions** (Goose), long-job notification (Cline),
    full event log (OpenHands).
+
+---
+
+## Đợt 2 — Đào sâu thêm (chi tiết cơ khí mới lấy được)
+
+### A. OpenHands — Condenser là một architecture, không phải một hàm
+- Condenser là **pluggable strategy**: `LLMSummarizingCondenser` (mặc định),
+  `RecentEventsCondenser` (chỉ cắt), kết hợp nhiều tầng.
+- Chi tiết đáng cháy: **`minimum_progress = 0.1`** — nếu đợt condense chỉ giải
+  phóng <10% sự kiện thì **coi là lỗi**, không condense (tránh vòng compact
+  vô ích mỗi turn tốn tiền). Target size sau condense = `max_size // 2`.
+- `keep_first` bảo vệ system/head events khỏi bao giờ bị tóm tắt.
+
+→ **BytwCode P2**: (1) bỏ compact nếu lượng giải phóng ước tính <10% budget —
+tránh compact lặp vô ích; (2) scale `keep` để sau compact history ≈ 50–60%
+budget thay vì keep cố định 2 turns; (3) `keep_first` = message mục tiêu
+(prepend_goal đã làm ✓).
+
+### B. Codex CLI — `apply_patch` (V4A diff) đáng làm hơn multi_edit
+- Format diff tự chế: **không có số dòng** — hunk được định vị bằng tìm
+  context + old lines (tolerant whitespace). Model khai báo "đổi gì, gần đâu",
+  harness tự tìm chỗ.
+- **Atomic đa file**: Add/Delete/Update File + Move to trong 1 patch; hunk
+  nào không tìm thấy → **không ghi gì cả**, error nói rõ kỳ vọng → model đọc
+  lại file và thử lần nữa (feedback loop ngắn).
+- Token-efficiency cao hơn JSON string-escaping của multi_edit khi refactor lớn.
+
+→ **BytwCode P2**: thêm tool `apply_patch` (unified-diff, context-anchored,
+atomic toàn batch, rollback khi 1 hunk fail) — bổ trợ `edit`/`multi_edit`
+cho refactory lớn. Học từ `codex-rs/tools/src/apply_patch_tool.rs`.
+
+### C. Qwen Code — User-defined agents = markdown + frontmatter
+- Agent nằm ở `.qwen/agents/*.md` (project) và `~/.qwen/agents/` (user),
+  frontmatter YAML: name/description/tools/disallowedTools/model.
+- **Tương thích schema `.claude/agents/` của Claude Code** — user copy file
+  agent có sẵn vào là chạy.
+- `tools` allowlist cả deferred-tool bridge; `disallowedTools` phủ quyết.
+
+→ **BytwCode P1/P2**: `.bytwcode/agents/<name>.md` + `~/.bytwcode/agents/` —
+frontmatter {description, tools, model}. `agents.rs` đọc khi list_agents,
+merge với built-in build/plan/review. Cùng convention với Claude Code/Qwen →
+hệ sinh thái agent file dùng chung được. Đây là nâng cấp mở rộng hệ thống
+rẻ nhất (chỉ cần parse + merge).
+
+### D. Goose — SmartApprove: LLM judge CÓ CACHE + security escalation
+- LLM judge phân loại read-only qua synthetic tool call; request dữ liệu tool
+  được dán nhãn `UNTRUSTED TOOL REQUEST DATA` (chống prompt injection từ tên
+  lệnh/path).
+- **Verdict cache theo tool name** (`AskBefore` name-wide) — không judge lại
+  tool đã biết.
+- Bất biến an toàn: **Deny chỉ có thể escalate, Allow không bao giờ override
+  inspector khác** ("allow is a no-op on other inspectors' decisions").
+
+→ **BytwCode P2**: khi làm LLM-judged auto permission — (1) cache verdict theo
+`tool + prefix lệnh`; (2) nhãn untrusted quanh input; (3) invariant: mọi
+inspector (blocklist, destructive-check, allowlist) chỉ được siết chặt hơn
+kết quả judge, không được nới lỏng.
+
+### E. Aider — Watch mode + Architect mode
+- **`--watch-files`**: agent nghe file trong repo, comment một dòng
+  `// ... AI!` (yêu cầu sửa) hoặc `AI?` (hỏi) trong editor **chính là prompt**
+  — không cần gõ vào chat.
+- **Architect mode**: 2 model tách vai trong 1 turn — model reasoning đề
+  xuất, model "editor" biến đề xuất thành edit cụ thể. Cho model mạnh lý
+  luận yếu edit (o1-era), giảm sai khi sửa file.
+
+→ **BytwCode**: (1) P2 — watcher cho comment `// bytw:` / `# bytw:` trong
+workspace → đẩy vào session đang mở (desktop app có sẵn quyền FS, dùng
+notify/debounce); (2) P3 — architect mode: nếu `router_reasoning` khác
+`router_code`, chạy 2 bước propose→edit trong turn duy nhất.
+
+### F. Cline — Checkpoints bằng shadow git + threshold config
+- Checkpoints là **shadow git repo riêng** (một branch, commit sau mỗi tool
+  bước, bao gồm cả file ngoài git track) → diff/restore giữa bất kỳ 2 điểm,
+  lưu trữ hiệu quả, sống qua nhiều phiên.
+- `auto_condense_threshold` là setting % (0–1) user chỉnh được.
+- Auto-compact rẻ nhờ prompt cache: input gần như toàn cache hit, chỉ trả
+  output của bản tóm tắt.
+
+→ **BytwCode P2**: chuyển checkpoint snapshot (hiện là copy file) sang shadow
+git trong appdata → tiết kiệm dung lượng, có diff giữa checkpoints, restore
+chính xác; threshold 0.8 đưa thành setting.
+
+### G. Goose — Permission levels 3 giá trị per-tool
+- `AlwaysAllow / AskBefore / NeverAllow` per tool trong `permission.yaml`,
+  thứ tự ưu tiên **NeverAllow > AlwaysAllow > AskBefore**, xoá extension thì
+  prune entry tương ứng.
+
+→ **BytwCode P2**: khi mở rộng global_grants thành category grants, thêm cả
+chiều **NeverAllow** (cấm cứng per-tool) — thứ tự ưu tiên xử lý như Goose.
+
+### Bảng cập nhật thứ tự ưu tiên (gộp đợt 1 + đợt 2)
+
+| # | Việc | Nguồn | Mức |
+|---|---|---|---|
+| 1 | Permission presets (Read-only/Workspace/Full) | Codex | P1 |
+| 2 | `.bytwcode/agents/*.md` user-defined agents | Qwen/Claude Code | P1 |
+| 3 | Category grants + NeverAllow | Cline + Goose | P2 |
+| 4 | Repo map PageRank + dynamic budget | Aider | P2 |
+| 5 | `apply_patch` tool | Codex | P2 |
+| 6 | minimum-progress guard + target-50% compaction | OpenHands | P2 |
+| 7 | Shadow-git checkpoints | Cline | P2 |
+| 8 | LLM-judged permission + verdict cache + untrusted label | Qwen + Goose | P2 |
+| 9 | Watch mode `// bytw:` | Aider | P2 |
+| 10 | Fork subagent, MCP instructions, architect mode | Qwen/Goose/Aider | P3 |
