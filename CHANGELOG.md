@@ -2,9 +2,9 @@
 
 All notable changes to **BytwCode** — latest first.
 
-> **Version format:** `v<semver> B<DDMMYY> beta` — semver stays until the owner
+> **Version format:** `v<semver> B<DDMMYY>-<N> beta` — semver stays until the owner
 > bumps it; the build code updates automatically per release date.
-> `B191226` = **B**ytw, day **19**, month **12**, year **2026**.
+> `B201226-1` = **B**ytw, 20/12/2026, build #1. `N` increments per build of the same day.
 
 ## v0.0.1 B201226 beta
 

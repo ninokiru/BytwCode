@@ -112,11 +112,10 @@ sửa, commit lại với `fix:`. Đừng tưởng "chắc chạy được" — 
 
 - **Semver** (`tauri.conf.json` + `package.json` + `Cargo.toml`, luôn đồng bộ)
   chỉ nâng khi **owner yêu cầu rõ ràng**. Không bao giờ tự bump.
-- Mã ngày `B<DDMMYY>` tự sinh lúc build (`B191226` = 19/12/2026). Cùng ngày chỉ
+- Mã ngày `B<DDMMYY>` tự sinh lúc build. Tag = `v<semver>-B<DDMMYY>-<N>-beta` — N là số build trong ngày, tăng dần (không tái sử dụng số đã dùng). Cùng ngày chỉ tự build 1 lần; lần sau cần rebuild thì xoá release hôm đó hoặc chạy tay workflow.
   1 build — workflow tự skip nếu đã có release publish cho `v<semver>-B<hôm nay>`.
-- Release notes rút từ **`CHANGELOG.md`**, mục `## v<semver> ...` — ghi thay đổi
   đáng kể vào đó theo format `Highlights / [Add] / [Change] / [Fixed]`.
-- Releases publish non-draft, marked beta/prerelease. Tag: `v<semver>-B<DDMMYY>-beta`.
+- Releases publish non-draft, marked beta/prerelease.
 
 ## 6. CẤM (vi phạm = revert + report lên owner)
 

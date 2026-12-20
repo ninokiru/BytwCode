@@ -64,8 +64,17 @@ jobs:
           VERSION: ${{ needs.check-version.outputs.version }}
         run: |
           DATE=$(date -u +%d%m%y)
-          echo "tag=v${VERSION}-B${DATE}-${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
-          echo "name=BytwCode v${VERSION} B${DATE} ${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
+          PREFIX="v${VERSION}-B${DATE}-"
+          # Per-day build index: highest -N already used on the remote + 1.
+          # Numbers are never reused, even if an older release was deleted.
+          LAST=$(git ls-remote --tags origin "refs/tags/${PREFIX}*" \
+            | grep -oE "${PREFIX}[0-9]+" \
+            | grep -oE "[0-9]+$" \
+            | sort -n | tail -1)
+          N=${LAST:-0}
+          N=$((N + 1))
+          echo "tag=${PREFIX}${N}-${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
+          echo "name=BytwCode v${VERSION} B${DATE}-${N} ${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
       - id: notes
         shell: bash
         env:
@@ -112,9 +121,17 @@ jobs:
 
       # Mark the version as released only after a successful build, so a
       # failed build can be retried by re-pushing without touching versions.
+      # Idempotent: if the tag already exists on the remote (e.g. the release
+      # was deleted and rebuilt), pushing again would fail the whole run.
       - name: Tag released version
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "${{ steps.meta.outputs.tag }}"
-          git push origin "${{ steps.meta.outputs.tag }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "tag $TAG already exists on the remote — skip"
+          else
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
