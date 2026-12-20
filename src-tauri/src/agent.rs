@@ -568,7 +568,7 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     let shrunk = compact_tool_results(kept_full, budget);
     let shrunk_total: usize = shrunk.iter().map(message_tokens).sum();
     if shrunk_total <= budget {
-        return (prepend_goal(&shrunk, messages, budget), true);
+        return (prepend_goal(&shrunk, &messages, budget), true);
     }
 
     // Pass 2: drop oldest turns until the tail fits.
@@ -2413,7 +2413,7 @@ mod context_tests {
         let big = "y".repeat(120_000);
         let messages = vec![
             user_text("u1", "goal"),
-            user_tool_result("r1", "t1", &big),
+            tool_result("r1", "t1", &big),
             user_text("u2", "follow-up question"),
         ];
         let (fit, fits) = fit_history(&messages, 6_000);
@@ -2437,9 +2437,9 @@ mod context_tests {
     fn original_goal_survives_trim() {
         let messages = vec![
             user_text("u1", "Build the payment module with retries"),
-            user_tool_result("r1", "t1", "z".repeat(50_000).as_str()),
+            tool_result("r1", "t1", "z".repeat(50_000).as_str()),
             user_text("u2", "continue"),
-            user_tool_result("r2", "t2", "z".repeat(50_000).as_str()),
+            tool_result("r2", "t2", "z".repeat(50_000).as_str()),
             user_text("u3", "keep going"),
         ];
         let (fit, fits) = fit_history(&messages, 4_000);
@@ -2455,9 +2455,9 @@ mod context_tests {
     fn trimming_always_starts_on_a_valid_turn() {
         let messages = vec![
             user_text("u1", "goal"),
-            user_tool_result("r1", "t1", "a"),
+            tool_result("r1", "t1", "a"),
             user_text("u2", "q2"),
-            user_tool_result("r2", "t2", "b"),
+            tool_result("r2", "t2", "b"),
             user_text("u3", "q3"),
         ];
         let (fit, _) = fit_history(&messages, 60);
