@@ -52,6 +52,13 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **AEAD vault (XChaCha20-Poly1305)** — the key fallback layer now seals
+  every secret with authenticated encryption: random 192-bit nonce per write,
+  the account name as AAD (swapping entries between accounts fails
+  authentication), under a random 256-bit master key wrapped by DPAPI.
+  Legacy DPAPI-per-account blobs migrate into the vault automatically.
+  Argon2id joins when an optional user master-passphrase lands; release
+  artifacts are already Ed25519-signed by the updater.
 - **Encrypted key fallback (DPAPI)** — when the Windows Credential Manager
   is unavailable, API keys are encrypted with DPAPI (`CryptProtectData`,
   per-user) into `secrets.json` instead of being refused or written
