@@ -1,7 +1,7 @@
 //! LLM compaction (`/compact`): summaries replace older turns so long
 //! sessions keep working inside the context window without silent trimming.
 
-use crate::models::{Block, Message, ProviderConfig, Role};
+use crate::models::{Block, Message, ProviderConfig, Role, Session};
 use crate::providers::StreamEvent;
 use crate::tools::truncate_chars;
 

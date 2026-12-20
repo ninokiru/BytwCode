@@ -879,7 +879,8 @@ async fn exec_tool(
         return crate::jobs::spawn(&ctx.state.jobs, &ctx.sid, &cmd, &ctx.cwd);
     }
     if tname == "job_list" {
-        return Ok(crate::jobs::list(&ctx.state.jobs, &ctx.sid).to_string());
+        return Ok(serde_json::to_string(&crate::jobs::list(&ctx.state.jobs, &ctx.sid))
+            .unwrap_or_else(|_| "{}".to_string()));
     }
     if tname == "job_output" {
         let id = tinput.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();

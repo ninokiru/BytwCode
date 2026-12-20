@@ -95,7 +95,7 @@ pub fn spawn(
     let buf = out_buf.clone();
     tokio::spawn(async move {
         let mut bufmem = [0u8; 8192];
-        let Ok(mut pipe) = stdout.take() else { return };
+        let Some(mut pipe) = stdout.take() else { return; };
         loop {
             match pipe.read(&mut bufmem).await {
                 Ok(0) | Err(_) => break,

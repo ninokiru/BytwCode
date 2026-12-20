@@ -418,6 +418,7 @@ fn default_context_limit() -> u32 {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            global_grants: Vec::new(),
             providers: Vec::new(),
             default_provider: None,
             default_model: String::new(),
