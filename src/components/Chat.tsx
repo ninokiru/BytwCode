@@ -469,6 +469,24 @@ export function Chat() {
   const settings = useStore((s) => s.settings);
   const resumeTurn = useStore((s) => s.resumeTurn);
 
+  // Find in timeline (Ctrl+F)
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findIdx, setFindIdx] = useState(0);
+  const findInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setFindOpen(true);
+        requestAnimationFrame(() => findInputRef.current?.focus());
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const busy =
     data?.status === "running" || data?.status === "waiting_permission" || compacting;
   const busyLabel = compacting ? t.compacting : t.thinking;
@@ -553,6 +571,35 @@ export function Chat() {
       ),
   );
 
+  const msgText = (m: Message): string =>
+    m.blocks
+      .map((b) =>
+        b.type === "text"
+          ? b.text
+          : b.type === "tool_use"
+            ? `[tool: ${b.name}]`
+            : b.type === "tool_result"
+              ? b.content
+              : "",
+      )
+      .join("\n");
+  const q = findQuery.trim().toLowerCase();
+  const matchIds = useMemo(() => {
+    if (!q) return [];
+    const ids = visible.filter((m) => msgText(m).toLowerCase().includes(q)).map((m) => m.id);
+    return ids;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, q]);
+  const safeIdx = matchIds.length === 0 ? 0 : findIdx % matchIds.length;
+
+  useEffect(() => {
+    if (!q || matchIds.length === 0) return;
+    document
+      .getElementById(`msg-${matchIds[safeIdx]}`)
+      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safeIdx, q, matchIds.length]);
+
   if (visible.length === 0 && !data.stream) {
     return (
       <div className="thread">
@@ -603,6 +650,67 @@ export function Chat() {
           ))}
         </div>
       )}
+      {findOpen && (
+        <div className="find-bar">
+          <Icon name="search" size={13} />
+          <input
+            ref={findInputRef}
+            value={findQuery}
+            placeholder={t.findPlaceholder}
+            onChange={(e) => {
+              setFindQuery(e.target.value);
+              setFindIdx(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                setFindIdx((i) => (matchIds.length ? (i + 1) % matchIds.length : 0));
+              }
+              if (e.key === "Escape") {
+                setFindOpen(false);
+                setFindQuery("");
+              }
+            }}
+            aria-label={t.findPlaceholder}
+          />
+          <span className="find-count">
+            {q === ""
+              ? ""
+              : matchIds.length === 0
+                ? t.findNoResults
+                : `${safeIdx + 1}/${matchIds.length}`}
+          </span>
+          <button
+            type="button"
+            className="icon-btn small"
+            title={t.findPrev}
+            disabled={matchIds.length === 0}
+            onClick={() => setFindIdx((i) => (matchIds.length ? (i - 1 + matchIds.length) % matchIds.length : 0))}
+          >
+            <Icon name="chevUp" size={13} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn small"
+            title={t.findNext}
+            disabled={matchIds.length === 0}
+            onClick={() => setFindIdx((i) => (matchIds.length ? (i + 1) % matchIds.length : 0))}
+          >
+            <Icon name="chevDown" size={13} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn small"
+            title={t.findClose}
+            onClick={() => {
+              setFindOpen(false);
+              setFindQuery("");
+            }}
+          >
+            <Icon name="close" size={13} />
+          </button>
+        </div>
+      )}
       <div
         className="thread"
         ref={scroller}
@@ -612,9 +720,18 @@ export function Chat() {
         }}
       >
         <div className="thread-col">
-          {visible.map((m) => (
-            <MessageView key={m.id} message={m} results={results} />
-          ))}
+          {visible.map((m) => {
+            const dimmed = q !== "" && !matchIds.includes(m.id);
+            return (
+              <div
+                key={m.id}
+                id={`msg-${m.id}`}
+                className={dimmed ? "msg-dimmed" : undefined}
+              >
+                <MessageView message={m} results={results} />
+              </div>
+            );
+          })}
 
           {data.stream && (
             <div className="msg assistant streaming">

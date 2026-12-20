@@ -64,6 +64,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .manage(Arc::new(AppState::new()))
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
@@ -99,6 +100,8 @@ pub fn run() {
             commands::test_provider,
             commands::fetch_models,
             commands::resume_turn,
+            commands::hide_session,
+            commands::export_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

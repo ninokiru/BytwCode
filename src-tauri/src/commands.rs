@@ -84,6 +84,7 @@ pub async fn create_session(app: AppHandle, cwd: Option<String>) -> Result<Sessi
         grants: Vec::new(),
         todos: Vec::new(),
         usage: Default::default(),
+        hidden: false,
     };
     store::save_session(&app, &session)?;
     Ok(session)
@@ -853,4 +854,78 @@ pub async fn check_env_credentials(names: Vec<String>) -> Result<Vec<bool>, Stri
         .iter()
         .map(|n| std::env::var(n).map(|v| !v.trim().is_empty()).unwrap_or(false))
         .collect())
+}
+
+/// Archive (or unarchive) a session. Hidden sessions stay on disk and remain
+/// reachable by id; the sidebar dims/groups them instead of deleting.
+#[tauri::command]
+pub async fn hide_session(app: AppHandle, id: String, hidden: bool) -> Result<(), String> {
+    let mut session = store::load_session(&app, &id)?.ok_or("session not found")?;
+    session.hidden = hidden;
+    store::save_session(&app, &session)
+}
+
+/// Export a session to Markdown (title, metadata, messages with tool calls
+/// summarised). Returns the document text for the UI to download.
+#[tauri::command]
+pub async fn export_session(app: AppHandle, id: String) -> Result<String, String> {
+    let session = store::load_session(&app, &id)?.ok_or("session not found")?;
+    let mut out = format!(
+        "# {}
+
+- Created: {}
+- Updated: {}
+- Working directory: `{}`
+- Messages: {}
+
+---
+",
+        session.title,
+        session.created_at,
+        session.updated_at,
+        session.cwd,
+        session.messages.len(),
+    );
+    for msg in &session.messages {
+        let role = match msg.role {
+            Role::User => "User",
+            Role::Assistant => "Assistant",
+        };
+        out.push_str(&format!("
+## {role}
+
+"));
+        for block in &msg.blocks {
+            match block {
+                Block::Text { text } => {
+                    out.push_str(text);
+                    out.push_str("
+");
+                }
+                Block::Thinking { .. } => {}
+                Block::ToolUse { name, .. } => {
+                    out.push_str(&format!("
+> 🔧 Tool call: `{name}`
+"));
+                }
+                Block::ToolResult { is_error, content, .. } => {
+                    let first = content.lines().next().unwrap_or("").to_string();
+                    let tag = if *is_error { "⚠️" } else { "↳" };
+                    let trimmed = if first.chars().count() > 160 {
+                        format!("{}…", first.chars().take(160).collect::<String>())
+                    } else {
+                        first
+                    };
+                    out.push_str(&format!("> {tag} `{trimmed}`
+"));
+                }
+                Block::Image { .. } => {
+                    out.push_str("
+> 🖼 (image)
+");
+                }
+            }
+        }
+    }
+    Ok(out)
 }

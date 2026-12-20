@@ -226,6 +226,7 @@ export function SettingsModal() {
           max_turn_tokens: 0,
           max_turn_cost_usd: 0,
           router_mode: "manual",
+          permission_mode: "ask",
           router_fast: "",
           router_reasoning: "",
           router_code: "",
@@ -443,6 +444,7 @@ export function SettingsModal() {
       max_turn_tokens: Math.max(0, Math.floor(Number(draft.max_turn_tokens) || 0)),
       max_turn_cost_usd: Math.max(0, Number(draft.max_turn_cost_usd) || 0),
       router_mode: draft.router_mode || "manual",
+      permission_mode: draft.permission_mode || "ask",
       router_fast: (draft.router_fast ?? "").trim(),
       router_reasoning: (draft.router_reasoning ?? "").trim(),
       router_code: (draft.router_code ?? "").trim(),
@@ -1241,6 +1243,21 @@ export function SettingsModal() {
 
             {tab === "router" && (
               <>
+                <div className="section-label">{t.permSection}</div>
+                <label className="field">
+                  <span>{t.permModeLabel}</span>
+                  <Select
+                    className="full"
+                    ariaLabel={t.permModeLabel}
+                    value={draft.permission_mode || "ask"}
+                    options={[
+                      { value: "ask", label: t.permModeAsk },
+                      { value: "auto", label: t.permModeAuto },
+                    ]}
+                    onChange={(val) => setDraft((d) => ({ ...d, permission_mode: val }))}
+                  />
+                  <small className="hint">{t.permModeHint}</small>
+                </label>
                 <div className="section-label">{t.routerSection}</div>
                 <label className="field">
                   <span>{t.routerModeLabel}</span>

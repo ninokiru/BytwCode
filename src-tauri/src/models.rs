@@ -164,6 +164,9 @@ pub struct Session {
     /// Token/cost totals for this session (estimated).
     #[serde(default)]
     pub usage: SessionUsage,
+    /// Archived sessions stay on disk but are dimmed/grouped in the sidebar.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -219,6 +222,7 @@ pub struct SessionMeta {
     pub created_at: String,
     pub updated_at: String,
     pub message_count: usize,
+    pub hidden: bool,
 }
 
 impl From<&Session> for SessionMeta {
@@ -230,6 +234,7 @@ impl From<&Session> for SessionMeta {
             created_at: s.created_at.clone(),
             updated_at: s.updated_at.clone(),
             message_count: s.messages.len(),
+            hidden: s.hidden,
         }
     }
 }
@@ -390,6 +395,10 @@ pub struct Settings {
     /// Model router mode: "manual" (default) | "auto" | "smart".
     #[serde(default)]
     pub router_mode: String,
+    /// Permission mode: "ask" (default, ask every gated tool) | "auto"
+    /// (auto-approve low-risk read-only calls, ask for the rest).
+    #[serde(default)]
+    pub permission_mode: String,
     /// Auto-mode models per task class, "provider||model".
     #[serde(default)]
     pub router_fast: String,
@@ -419,6 +428,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             global_grants: Vec::new(),
+            permission_mode: String::new(),
             providers: Vec::new(),
             default_provider: None,
             default_model: String::new(),

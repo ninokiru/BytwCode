@@ -249,7 +249,18 @@ fn parse_command_file(raw: &str) -> (String, String) {
 }
 
 fn project_command_files(cwd: &str) -> Vec<(String, String, String)> {
-    let dir = Path::new(cwd).join(".bytwcode").join("commands");
+    command_files(cwd, "commands")
+}
+
+/// Skill files: `.bytwcode/skills/<name>.md` — reusable playbooks the model
+/// can read and follow when a task matches, and the user can invoke via
+/// `/name`.
+pub fn skill_files(cwd: &str) -> Vec<(String, String, String)> {
+    command_files(cwd, "skills")
+}
+
+fn command_files(cwd: &str, sub: &str) -> Vec<(String, String, String)> {
+    let dir = Path::new(cwd).join(".bytwcode").join(sub);
     let mut out: Vec<(String, String, String)> = Vec::new();
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return out;
@@ -300,6 +311,13 @@ pub fn list_commands(cwd: &str) -> Vec<SlashCommand> {
             source: "project".into(),
         });
     }
+    for (name, desc, _) in skill_files(cwd) {
+        out.push(SlashCommand {
+            name,
+            description: desc,
+            source: "skill".into(),
+        });
+    }
     out
 }
 
@@ -325,8 +343,41 @@ pub fn expand(cwd: &str, text: &str) -> Option<String> {
         }),
         _ => {
             let files = project_command_files(cwd);
-            let found = files.into_iter().find(|(n, _, _)| n == name)?;
-            Some(found.2.replace("$ARGUMENTS", args))
+            let found = files.into_iter().find(|(n, _, _)| n == name);
+            if let Some((_, _, body)) = found {
+                return Some(body.replace("$ARGUMENTS", args));
+            }
+            let skills = skill_files(cwd);
+            let skill = skills.into_iter().find(|(n, _, _)| n == name)?;
+            Some(format!(
+                "{}
+
+(Invoke the project skill /{}: follow its instructions carefully{}.)",
+                skill.2.replace("$ARGUMENTS", args),
+                name,
+                if args.is_empty() { String::new() } else { format!(", with these user arguments: {args}") }
+            ))
         }
     }
+}
+
+/// System-prompt section describing available project skills. The model is
+/// told the file path so it can read the full skill when a task matches.
+pub fn skills_prompt(cwd: &str) -> String {
+    let skills = skill_files(cwd);
+    if skills.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("
+
+Project skills (playbooks in .bytwcode/skills/):
+");
+    for (name, desc, _) in &skills {
+        out.push_str(&format!("- /{name}: {desc}
+"));
+    }
+    out.push_str(
+        "When the user invokes a skill (or a task clearly matches one), read .bytwcode/skills/<name>.md with the read tool and follow it. The user can also expand /<name> themselves, in which case its content arrives as a message.",
+    );
+    out
 }

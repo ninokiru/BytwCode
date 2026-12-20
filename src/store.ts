@@ -3,6 +3,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
 import { dict, type T, detectLang, persistLang, type Lang } from "./i18n";
 import { logDiagnostic } from "./utils/diagnostics";
 import type {
@@ -167,6 +172,8 @@ interface Store {
   newSession: () => Promise<void>;
   removeSession: (id: string) => Promise<void>;
   renameSession: (id: string, title: string) => Promise<void>;
+  hideSession: (id: string, hidden: boolean) => Promise<void>;
+  exportSession: (id: string) => Promise<void>;
   changeCwd: () => Promise<void>;
   send: (
     text: string,
@@ -193,6 +200,26 @@ interface Store {
 let unlisteners: UnlistenFn[] = [];
 let booted = false;
 let errorTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** OS-level toast — used when the window is not focused (permission asked,
+ * question asked, turn errored). Fails silently when notifications are denied
+ * or unavailable. */
+let notifRequested = false;
+export async function notifyOS(title: string, body: string): Promise<void> {
+  try {
+    if (!document.hasFocus()) {
+      let granted = await isPermissionGranted();
+      if (!granted) {
+        if (notifRequested) return; // don't re-prompt every event
+        notifRequested = true;
+        granted = (await requestPermission()) === "granted";
+      }
+      if (granted) await sendNotification({ title, body });
+    }
+  } catch {
+    /* notifications unavailable — ignore */
+  }
+}
 
 export const useStore = create<Store>()((set, get) => ({
   settings: null,
@@ -489,12 +516,27 @@ export const useStore = create<Store>()((set, get) => ({
     nextListeners.push(
       await listen<PermissionRequest>("agent://permission-request", (e) => {
         set({ permissionReq: e.payload });
+        notifyOS(
+          "BytwCode — " + (e.payload.tool || "permission"),
+          e.payload.summary || "Agent is waiting for your approval",
+        );
+      }),
+    );
+
+    nextListeners.push(
+      await listen<QuestionRequest>("agent://question", (e) => {
+        set({ questionReq: e.payload });
+        notifyOS(
+          "BytwCode — question",
+          (e.payload.question || "The agent has a question").slice(0, 140),
+        );
       }),
     );
 
     nextListeners.push(
       await listen<{ session: string; message: string }>("agent://error", (e) => {
         showError(e.payload.message);
+        notifyOS("BytwCode", e.payload.message.slice(0, 140));
       }),
     );
 
@@ -580,6 +622,31 @@ export const useStore = create<Store>()((set, get) => ({
       };
     });
     await get().refreshSessions();
+  },
+
+  hideSession: async (id, hidden) => {
+    await invoke("hide_session", { id, hidden });
+    set((st) => ({
+      sessions: st.sessions.map((x) => (x.id === id ? { ...x, hidden } : x)),
+      data:
+        st.data[id] && st.activeId === id
+          ? { ...st.data, [id]: { ...st.data[id], session: { ...st.data[id].session, hidden } } }
+          : st.data,
+    }));
+  },
+
+  exportSession: async (id) => {
+    const md = await invoke<string>("export_session", { id });
+    const st = get();
+    const meta = st.sessions.find((x) => x.id === id);
+    const safe = (meta?.title || "session").replace(/[^w-]+/g, "_").slice(0, 60);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${safe}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
   },
 
   changeCwd: async () => {

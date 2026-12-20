@@ -62,7 +62,7 @@ Product name: `BytwCode`. Thương hiệu: `Bytw`. Identifier: `com.bytw.code`
 
 ## 3. IPC contract (bất biến)
 
-### Commands (UI → Rust) — 29 cái, JS dùng camelCase, Rust snake_case
+### Commands (UI → Rust) — 31 cái, JS dùng camelCase, Rust snake_case
 
 `get_settings` · `save_settings` · `list_sessions` · `get_session` ·
 `create_session(cwd?)` · `delete_session` · `rename_session` · `set_session_cwd` ·
@@ -72,7 +72,7 @@ Product name: `BytwCode`. Thương hiệu: `Bytw`. Identifier: `com.bytw.code`
 `read_workspace_file` · `compact_session` · `list_checkpoints` ·
 `restore_checkpoint` · `git_status` · `git_diff` · `git_log` · `git_commit` ·
 `git_branch` · `git_create_branch` · `git_is_repo` · `test_provider` ·
-`fetch_models` · `resume_turn`
+`fetch_models` · `resume_turn` · `hide_session` · `export_session`
 
 ### Events (Rust → UI), payload luôn có `session` (trừ settings-level)
 

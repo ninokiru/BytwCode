@@ -194,6 +194,76 @@ fn with_project_rules(mut base: String, cwd: &str) -> String {
     base
 }
 
+/// True when a tool call is read-only inspection that "Auto" permission mode
+/// can approve without asking. Conservative on purpose: anything that writes,
+/// executes project code or touches the network beyond GET-like fetches asks.
+fn is_low_risk(tname: &str, tinput: &Value) -> bool {
+    match tname {
+        "read" | "glob" | "grep" | "list" | "find_symbol" | "code_refs" | "web_search"
+        | "fetch" | "todo_write" | "git_status" | "git_diff" | "git_log" | "git_is_repo" => true,
+        "bash" => {
+            let cmd = tinput.get("command").and_then(|v| v.as_str()).unwrap_or("");
+            bash_read_only(cmd)
+        }
+        _ => false,
+    }
+}
+
+/// Read-only shell commands safe to auto-approve: version checks, listing,
+/// plain text dumping and a strict subset of read-only git subcommands.
+fn bash_read_only(cmd: &str) -> bool {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    // Compound commands must be entirely read-only.
+    for part in trimmed.split(|c: char| matches!(c, ';' | '|' | '&' | '\n')) {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        if !single_bash_read_only(part) {
+            return false;
+        }
+    }
+    true
+}
+
+fn single_bash_read_only(cmd: &str) -> bool {
+    let mut tokens = cmd.split_whitespace();
+    let Some(exe) = tokens.next() else { return false };
+    let exe = exe.trim_matches('"').trim_matches('\'');
+    let exe = exe.rsplit(['/', '\\']).next().unwrap_or(exe);
+    let rest: Vec<&str> = tokens.collect();
+    match exe {
+        "ls" | "dir" | "pwd" | "cat" | "type" | "head" | "tail" | "wc" | "echo" | "tree"
+        | "which" | "where" | "whoami" | "date" | "hostname" | "rg" | "grep" | "findstr"
+        | "node" | "python" | "rustc" | "cargo" | "npm" | "pnpm" | "yarn" | "git" => {
+            if matches!(exe, "node" | "python") {
+                // Only version/help invocations — running scripts is NOT low risk.
+                return rest.iter().all(|t| {
+                    matches!(*t, "-v" | "--version" | "-h" | "--help")
+                }) && !rest.is_empty();
+            }
+            if matches!(exe, "rustc" | "cargo" | "npm" | "pnpm" | "yarn") {
+                return rest.iter().all(|t| {
+                    matches!(*t, "-v" | "--version" | "--help" | "ls" | "list")
+                }) && !rest.is_empty();
+            }
+            if exe == "git" {
+                const OK: [&str; 12] = [
+                    "status", "diff", "log", "show", "branch", "blame", "rev-parse", "describe",
+                    "shortlog", "tag", "stash", "ls-files",
+                ];
+                let sub = rest.first().copied().unwrap_or("");
+                return OK.contains(&sub) && sub != "stash" || (sub == "stash" && rest.get(1) == Some(&"list"));
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 fn perm_summary(tool: &str, input: &Value) -> String {
     let get = |k: &str| input.get(k).and_then(|v| v.as_str()).unwrap_or("");
     match tool {
@@ -1131,7 +1201,7 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
         sub_role = sub.role_prompt,
         sub_tools = sub.tools.join(", "),
     );
-    let system = with_project_rules(system, &parent.cwd);
+    let system = with_project_rules(system, &parent.cwd, None);
 
     // Per-agent model override (Settings → agent_models): "provider||model".
     // Falls back to the parent's provider/model when unset or unresolved.
@@ -1478,7 +1548,8 @@ pub async fn run_turn(
             }
         }
         let cwd = session.cwd.clone();
-        let mut system = with_project_rules(system_prompt(&cwd, agent_def), &cwd);
+        let repo_map = crate::index::repo_map(&app, &cwd, 2048);
+        let mut system = with_project_rules(system_prompt(&cwd, agent_def), &cwd, repo_map.as_deref());
         if settings.router_mode == "smart" {
             system.push_str(crate::router::SMART_ADDENDUM);
         }
@@ -1807,7 +1878,12 @@ pub async fn run_turn(
                     && tools::bash::is_destructive(
                         tinput.get("command").and_then(|v| v.as_str()).unwrap_or(""),
                     );
-                let approved = if !destructive && permit_granted(&grants, &tname, &tinput, &cwd) {
+                let auto_ok = !destructive
+                    && ctx.settings.permission_mode == "auto"
+                    && is_low_risk(&tname, &tinput);
+                let approved = if (!destructive && permit_granted(&grants, &tname, &tinput, &cwd))
+                    || auto_ok
+                {
                     true
                 } else {
                     request_permission(&app, &state, &sid, &tname, &tinput, &cwd, None).await

@@ -10,6 +10,7 @@ export type IconName =
   | "branch"
   | "refresh"
   | "close"
+  | "download"
   | "sun"
   | "moon"
   | "clip"
@@ -33,6 +34,7 @@ export type IconName =
   | "check"
   | "copy"
   | "chevDown"
+  | "chevUp"
   | "sparkles"
   | "command"
   | "cpu"
@@ -174,6 +176,7 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M3 3l18 18" />
     </>
   ),
+  download: <path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16" />,
   check: <path d="M20 6L9 17l-5-5" />,
   copy: (
     <>
@@ -182,6 +185,7 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   chevDown: <path d="M6 9l6 6 6-6" />,
+  chevUp: <path d="M6 15l6-6 6 6" />,
   sparkles: (
     <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" />
   ),

@@ -6,7 +6,7 @@ All notable changes to **BytwCode** — latest first.
 > bumps it; the build code updates automatically per release date.
 > `B201226-1` = **B**ytw, 20/12/2026, build #1. `N` increments per build of the same day.
 
-## v0.0.1 B201226 beta
+## v0.0.1 B201226 beta — build 3+
 
 ### Highlights
 
@@ -25,6 +25,42 @@ All notable changes to **BytwCode** — latest first.
   a message instead of a blank window.
 
 ### [Add]
+
+- **Permission mode "Auto"** — auto-approves read-only work (reading files,
+  grep, git status/diff/log, version checks) without asking; anything that
+  writes, executes project code or mutates state still asks (Settings).
+- **Project skills** — drop `.bytwcode/skills/<name>.md` playbooks and invoke
+  them with `/name`; the agent is told they exist and can read them when a
+  task matches.
+- **Repo map** — a compact, aider-style map of files and their declarations
+  (from the tree-sitter index) is injected into the system prompt so the agent
+  orients faster in large codebases.
+- **Session right-click menu** — rename, export the whole conversation as
+  Markdown, and hide/unhide sessions in the sidebar.
+- **System notifications** — OS-level toast when a permission or a question is
+  waiting while the window is unfocused (plus turn errors).
+- **Find in timeline (Ctrl+F)** — search messages, jump between matches with
+  Enter/arrows, dim non-matching turns.
+- **Background jobs** — `bash_bg` runs long shell work detached; the agent
+  polls with `job_output`, blocks with `job_wait`, cancels with
+  `job_cancel` (max 5 live jobs per session).
+- **MCP server mode** — `bytwcode.exe mcp-serve` exposes BytwCode tools
+  (read/write/edit/bash/glob/grep/list) over stdio JSON-RPC so other AI agents
+  (Claude Code, dsh, opencode…) can drive them.
+- **Real token usage** — provider-reported usage (Anthropic
+  message_start/message_delta, OpenAI-compatible `include_usage`) replaces
+  text-length estimates in the usage statistics.
+- **Auto-compaction** — the turn loop summarizes older history automatically
+  when the estimated prompt exceeds 80% of the context window.
+- **Global grants** — "Always allow (global)" persists an approval across all
+  sessions; revoke any time in Settings.
+- **ask_user tool** — the agent can pause and ask the user a question
+  (with choices) mid-run, answered in a modal.
+- Ultra think level (64k thinking budget), 12 provider presets first-class,
+  write-only API keys via the OS keyring, repeat-tool loop guard,
+  deliverables summary after each turn, Linux clippy in CI.
+
+### Historical (build 1–2)
 
 - Message queueing: type and send while the agent is running — the running turn
   picks queued messages up between steps instead of blocking the composer.

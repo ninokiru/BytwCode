@@ -425,3 +425,69 @@ function main() {}
         assert!(names.contains(&"main"), "{names:?}");
     }
 }
+
+/// Compact, aider-style map of the codebase: per file, its top symbols with
+/// signatures — enough for the model to orient without reading whole files.
+/// Re-indexes once when the cache is empty. Capped to ~`max_chars`.
+pub fn repo_map(app: &AppHandle, cwd: &str, max_chars: usize) -> Option<String> {
+    let idx = load(app, cwd);
+    let idx = if idx.files.is_empty() {
+        match reindex(app, cwd) {
+            Ok(n) if n > 0 => load(app, cwd),
+            _ => return None,
+        }
+    } else {
+        idx
+    };
+    if idx.files.is_empty() {
+        return None;
+    }
+
+    // Rank files: more symbols first, then shallower paths.
+    let mut files: Vec<(&String, &Vec<Symbol>)> = idx.files.iter().map(|(f, fi)| (f, &fi.symbols)).collect();
+    files.sort_by(|a, b| {
+        b.1.len()
+            .cmp(&a.1.len())
+            .then(a.0.split('/').count().cmp(&b.0.split('/').count()))
+            .then(a.0.cmp(b.0))
+    });
+
+    let mut out = String::from("Codebase map (files with their declarations; read a file for full source):
+");
+    for (file, symbols) in files.iter().take(80) {
+        let mut names: Vec<String> = Vec::new();
+        let mut line = format!("{file}: ");
+        for s in symbols.iter().take(8) {
+            let sig = if s.signature.len() > 90 {
+                format!("{}…", s.signature.chars().take(90).collect::<String>())
+            } else {
+                s.signature.clone()
+            };
+            let piece = format!("{sig}; ");
+            if line.chars().count() + piece.chars().count() > 400 {
+                names.push("…".to_string());
+                break;
+            }
+            line.push_str(&piece);
+        }
+        if !line.ends_with("… ") && !line.ends_with("; ") {
+            line.push_str("; ");
+        }
+        out.push_str(line.trim_end());
+        out.push('
+');
+        if out.chars().count() >= max_chars {
+            break;
+        }
+    }
+    if out.ends_with("
+") {
+        out.pop();
+    }
+    if out.chars().count() > max_chars {
+        let cut: String = out.chars().take(max_chars).collect();
+        out = format!("{cut}
+…(map truncated)");
+    }
+    Some(out)
+}

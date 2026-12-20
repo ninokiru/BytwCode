@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, useT } from "../store";
 import { Icon } from "./Icon";
 import { Mark } from "./Mark";
@@ -13,6 +13,8 @@ export function Sidebar() {
   const newSession = useStore((s) => s.newSession);
   const removeSession = useStore((s) => s.removeSession);
   const renameSession = useStore((s) => s.renameSession);
+  const hideSession = useStore((s) => s.hideSession);
+  const exportSession = useStore((s) => s.exportSession);
   const openSettings = useStore((s) => s.openSettings);
   const lang = useStore((s) => s.lang);
   const toggleLang = useStore((s) => s.toggleLang);
@@ -21,6 +23,7 @@ export function Sidebar() {
   const toggleSidebar = useStore((s) => s.toggleSidebar);
 
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ id: string; hidden: boolean; x: number; y: number } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [search, setSearch] = useState("");
@@ -68,8 +71,32 @@ export function Sidebar() {
       }
     }
 
-    return groups.filter((g) => g.items.length > 0);
+    const visible = groups.filter((g) => g.items.length > 0);
+    const hiddenItems = list.filter((s) => s.hidden);
+    if (hiddenItems.length > 0) {
+      visible.push({
+        key: "hidden",
+        label: lang === "vi" ? "Đã ẩn" : "Hidden",
+        items: hiddenItems,
+      });
+    }
+    return visible;
   }, [sessions, search, onlyStarred, starredSet, lang]);
+
+  // Close the context menu on any click or Escape.
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(null);
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
 
   const startRename = (id: string, current: string) => {
     setEditingId(id);
@@ -154,11 +181,15 @@ export function Sidebar() {
               return (
                 <div
                   key={s.id}
-                  className={`session-item${s.id === activeId ? " active" : ""}${isStarred ? " starred" : ""}`}
+                  className={`session-item${s.id === activeId ? " active" : ""}${isStarred ? " starred" : ""}${s.hidden ? " hidden-session" : ""}`}
                   onClick={() => {
                     if (!isEditing) void selectSession(s.id);
                   }}
                   onDoubleClick={() => startRename(s.id, s.title)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setMenu({ id: s.id, hidden: !!s.hidden, x: e.clientX, y: e.clientY });
+                  }}
                 >
                   {isEditing ? (
                     <input
@@ -258,6 +289,43 @@ export function Sidebar() {
           <span className={lang === "vi" ? "on" : ""}>VI</span>
         </button>
       </div>
+
+      {menu && (
+        <div className="ctx-menu" style={{ left: menu.x, top: menu.y }} role="menu">
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              const meta = sessions.find((x) => x.id === menu.id);
+              if (meta) startRename(menu.id, meta.title);
+              setMenu(null);
+            }}
+          >
+            <Icon name="pen" size={13} /> {t.menuRename}
+          </button>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              void exportSession(menu.id);
+              setMenu(null);
+            }}
+          >
+            <Icon name="download" size={13} /> {t.menuExport}
+          </button>
+          <button
+            type="button"
+            className="ctx-item"
+            onClick={() => {
+              void hideSession(menu.id, !menu.hidden);
+              setMenu(null);
+            }}
+          >
+            <Icon name={menu.hidden ? "eye" : "eyeOff"} size={13} />{" "}
+            {menu.hidden ? t.menuUnhide : t.menuHide}
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

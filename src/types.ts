@@ -60,6 +60,8 @@ export interface Session {
   todos?: TodoItem[];
   /** Estimated token/cost totals for this session. */
   usage?: SessionUsage;
+  /** Archived sessions stay on disk but are dimmed/grouped in the sidebar. */
+  hidden?: boolean;
 }
 
 export interface CheckpointMeta {
@@ -77,6 +79,7 @@ export interface SessionMeta {
   created_at: string;
   updated_at: string;
   message_count: number;
+  hidden: boolean;
 }
 
 export type ProviderKind =
@@ -178,6 +181,8 @@ export interface Settings {
   max_turn_cost_usd: number;
   /** Model router: "manual" | "auto" | "smart". */
   router_mode: string;
+  /** Permission mode: "ask" | "auto" (auto-approve low-risk read-only calls). */
+  permission_mode: string;
   /** Auto-router models per class, "provider||model". */
   router_fast: string;
   router_reasoning: string;
