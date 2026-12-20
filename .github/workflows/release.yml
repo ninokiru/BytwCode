@@ -72,9 +72,13 @@ jobs:
           if [ -n "$MATCH" ]; then
             TAG_NOW="${MATCH%%|*}"
             NAMES="${MATCH#*|}"
-            if release_complete "$NAMES" && [ "$FORCE" != "true" ]; then
-              echo "a complete build for v$VERSION B$DATE already exists ($TAG_NOW) — skip (force=true overrides)"
-              RELEASE=no
+            if release_complete "$NAMES"; then
+              if [ "$FORCE" = "true" ]; then
+                echo "force=true — building a new -N beside the complete $TAG_NOW"
+              else
+                echo "a complete build for v$VERSION B$DATE already exists ($TAG_NOW) — skip"
+                RELEASE=no
+              fi
             else
               echo "incomplete release $TAG_NOW — will re-upload into it"
               REUSE_TAG="$TAG_NOW"
