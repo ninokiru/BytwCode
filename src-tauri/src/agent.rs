@@ -581,7 +581,7 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
 
     // Pass 2: drop oldest turns until the tail fits.
     let costs: Vec<usize> = messages.iter().map(message_tokens).collect();
-    let mut chosen = last_start;
+    let mut chosen = base_start;
     for &s in starts.iter().rev() {
         chosen = s;
         let tail: usize = costs[s..].iter().sum();
