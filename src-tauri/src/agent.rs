@@ -1187,6 +1187,7 @@ pub async fn run_turn(
     mut model: String,
     agent: String,
     cancel: Arc<AtomicBool>,
+    thinking_override: Option<u32>,
 ) {
     let sid = session_id.clone();
     emit(&app, "agent://status", json!({ "session": sid, "state": "running" }));
@@ -1233,7 +1234,9 @@ pub async fn run_turn(
     } else {
         settings.context_limit
     };
-    let thinking_budget = settings.thinking_budget;
+    // Per-message thinking level (composer dropdown) overrides the global
+    // settings value for this turn; None = use the settings default.
+    let thinking_budget = thinking_override.unwrap_or(settings.thinking_budget);
     let turn_token_budget = settings.max_turn_tokens;
     let turn_cost_budget = settings.max_turn_cost_usd;
     let mut turn_tokens: u64 = 0;

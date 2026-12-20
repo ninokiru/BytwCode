@@ -21,7 +21,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const toggleTheme = useStore((s) => s.toggleTheme);
   const toggleLang = useStore((s) => s.toggleLang);
   const toggleSidebar = useStore((s) => s.toggleSidebar);
-  const toggleThinkMax = useStore((s) => s.toggleThinkMax);
+  const thinkLevel = useStore((s) => s.thinkLevel);
+  const setThinkLevel = useStore((s) => s.setThinkLevel);
   const openUsage = useStore((s) => s.openUsage);
   const setSelectedAgent = useStore((s) => s.setSelectedAgent);
   const [query, setQuery] = useState("");
@@ -50,7 +51,16 @@ export function Palette({ onClose }: { onClose: () => void }) {
       run: () => openSettings(),
     });
     out.push({ id: "sidebar", label: t.toggleSidebar, hint: "Ctrl+B", run: () => toggleSidebar() });
-    out.push({ id: "think-max", label: "Think Max", hint: "Ctrl+Shift+T", run: () => toggleThinkMax() });
+    out.push({
+      id: "think-max",
+      label: `Think level: ${thinkLevel}`,
+      hint: "Ctrl+Shift+T",
+      run: () => {
+        const order = ["auto", "off", "low", "medium", "high", "max"] as const;
+        const idx = order.indexOf(thinkLevel);
+        setThinkLevel(order[(idx + 1) % order.length]);
+      },
+    });
     out.push({ id: "usage", label: "Token & Cost Usage", hint: "action", run: () => openUsage() });
     out.push({ id: "mode-build", label: `Mode: ${t.agentBuild}`, hint: t.agentBuildDesc, run: () => setSelectedAgent("build") });
     out.push({ id: "mode-plan", label: `Mode: ${t.agentPlan}`, hint: t.agentPlanDesc, run: () => setSelectedAgent("plan") });
@@ -81,7 +91,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
       });
     }
     return out.filter((it) => match(it.label, it.hint)).slice(0, 40);
-  }, [query, sessions, commands, activeId, t, newSession, openSettings, toggleTheme, toggleLang, toggleSidebar, toggleThinkMax, openUsage, setSelectedAgent, compact, send, selectSession]);
+  }, [query, sessions, commands, activeId, t, newSession, openSettings, toggleTheme, toggleLang, toggleSidebar, thinkLevel, setThinkLevel, openUsage, setSelectedAgent, compact, send, selectSession]);
 
   useEffect(() => {
     setIdx(0);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useStore, useT } from "../store";
+import { useStore, useT, showError, THINK_BUDGET, type ThinkLevel } from "../store";
 import { Mark } from "./Mark";
 import { Icon, type IconName } from "./Icon";
 import type { ImageAttachment, Message } from "../types";
@@ -37,16 +37,30 @@ export function Composer({ centered }: { centered?: boolean }) {
   const compacting = useStore((s) => s.compacting);
   const send = useStore((s) => s.send);
   const compact = useStore((s) => s.compact);
-  const thinkMax = useStore((s) => s.thinkMax);
-  const toggleThinkMax = useStore((s) => s.toggleThinkMax);
+  const thinkLevel = useStore((s) => s.thinkLevel);
+  const setThinkLevel = useStore((s) => s.setThinkLevel);
   const sendOnEnter = useStore((s) => s.sendOnEnter);
   const [draft, setDraft] = useState("");
   const [atts, setAtts] = useState<PendingImage[]>([]);
+  const [fileAtts, setFileAtts] = useState<string[]>([]);
   const [slashIdx, setSlashIdx] = useState(0);
   const [fileSugs, setFileSugs] = useState<string[]>([]);
   const [fileIdx, setFileIdx] = useState(0);
+  const [thinkOpen, setThinkOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const thinkWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!thinkOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (thinkWrapRef.current && !thinkWrapRef.current.contains(e.target as Node)) {
+        setThinkOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [thinkOpen]);
 
   const waiting = data?.status === "waiting_permission";
   const locked = waiting || compacting;
@@ -162,10 +176,13 @@ export function Composer({ centered }: { centered?: boolean }) {
       media_type: a.media_type,
       data: a.data,
     }));
+    const files = fileAtts;
+    const thinking = thinkLevel === "auto" ? null : THINK_BUDGET[thinkLevel];
     setDraft("");
     setAtts([]);
+    setFileAtts([]);
     setFileSugs([]);
-    void send(value, payload);
+    void send(value, payload, { files, thinking });
   };
 
   const showSlash = slashItems.length > 0;
@@ -213,7 +230,7 @@ export function Composer({ centered }: { centered?: boolean }) {
             ))}
           </div>
         )}
-        {atts.length > 0 && (
+        {(atts.length > 0 || fileAtts.length > 0) && (
           <div className="attachments">
             {atts.map((a) => (
               <div className="att-preview" key={a.id}>
@@ -228,10 +245,24 @@ export function Composer({ centered }: { centered?: boolean }) {
                 </button>
               </div>
             ))}
+            {fileAtts.map((p) => (
+              <div className="att-file" key={p} title={p}>
+                <Icon name="file" size={12} />
+                <span>{p.replace(/^.*[\\/]/, "")}</span>
+                <button
+                  type="button"
+                  className="att-remove"
+                  title={t.removeImage}
+                  onClick={() => setFileAtts((prev) => prev.filter((x) => x !== p))}
+                >
+                  <Icon name="close" size={11} strokeWidth={2.2} />
+                </button>
+              </div>
+            ))}
           </div>
         )}
         <div
-          className={`composer-box${running ? " is-running" : ""}${thinkMax ? " think-max" : ""}`}
+          className={`composer-box${running ? " is-running" : ""}${thinkLevel !== "auto" && thinkLevel !== "off" ? " think-max" : ""}`}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
@@ -335,18 +366,66 @@ export function Composer({ centered }: { centered?: boolean }) {
           />
           <button
             type="button"
-            className={`think-max-btn${thinkMax ? " active" : ""}`}
-            title="Think Max (Ctrl+Shift+T)"
-            onClick={toggleThinkMax}
+            className="attach-btn"
+            title={t.attachFiles}
+            disabled={locked}
+            onClick={() => {
+              invoke<string[]>("pick_files")
+                .then((ps) => {
+                  if (ps.length) setFileAtts((prev) => [...new Set([...prev, ...ps])]);
+                })
+                .catch((e) => showError(String(e)));
+            }}
           >
-            <Icon name="sparkles" size={14} />
-            <span className="think-max-label">Max</span>
+            <Icon name="file" size={15} />
           </button>
+          <div className="think-wrap" ref={thinkWrapRef}>
+            <button
+              type="button"
+              className={`think-max-btn${thinkLevel !== "auto" && thinkLevel !== "off" ? " active" : ""}`}
+              title={t.thinkTitle}
+              onClick={() => setThinkOpen((v) => !v)}
+            >
+              <Icon name="sparkles" size={14} />
+              <span className="think-max-label">
+                {thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax"]}
+              </span>
+              <Icon name="chevDown" size={11} />
+            </button>
+            {thinkOpen && (
+              <div className="think-menu">
+                {(
+                  [
+                    ["auto", t.thinkAuto],
+                    ["off", t.thinkOff],
+                    ["low", t.thinkLow],
+                    ["medium", t.thinkMedium],
+                    ["high", t.thinkHigh],
+                    ["max", t.thinkMax],
+                  ] as [ThinkLevel, string][]
+                ).map(([id, label]) => (
+                  <button
+                    type="button"
+                    key={id}
+                    className={`composer-menu-item${thinkLevel === id ? " active" : ""}`}
+                    onClick={() => {
+                      setThinkLevel(id);
+                      setThinkOpen(false);
+                    }}
+                  >
+                    <Icon name="sparkles" size={12} />
+                    <span className="menu-name">{label}</span>
+                    {thinkLevel === id && <Icon name="check" size={12} />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <button
             type="button"
             className="send-btn"
             onClick={() => doSend()}
-            disabled={locked || (!draft.trim() && atts.length === 0)}
+            disabled={locked || (!draft.trim() && atts.length === 0 && fileAtts.length === 0)}
             aria-label={t.send}
           >
             <Icon name="send" size={16} strokeWidth={2.2} />

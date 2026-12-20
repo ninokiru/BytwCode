@@ -69,6 +69,7 @@ pub fn run() {
             commands::revoke_grant,
             commands::list_agents,
             commands::pick_folder,
+            commands::pick_files,
             commands::list_commands,
             commands::suggest_files,
             commands::read_workspace_file,

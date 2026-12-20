@@ -129,7 +129,7 @@ interface Store {
   usageOpen: boolean;
   sidebarOpen: boolean;
   starredIds: string[];
-  thinkMax: boolean;
+  thinkLevel: ThinkLevel;
   fontScale: FontScale;
   sendOnEnter: boolean;
   reducedMotion: boolean;
@@ -150,7 +150,7 @@ interface Store {
   toggleSidebar: () => void;
   setSidebarOpen: (open: boolean) => void;
   toggleStar: (id: string) => void;
-  toggleThinkMax: () => void;
+  setThinkLevel: (level: ThinkLevel) => void;
   setFontScale: (scale: FontScale) => void;
   setSendOnEnter: (v: boolean) => void;
   setReducedMotion: (v: boolean) => void;
@@ -164,7 +164,11 @@ interface Store {
   removeSession: (id: string) => Promise<void>;
   renameSession: (id: string, title: string) => Promise<void>;
   changeCwd: () => Promise<void>;
-  send: (text: string, attachments?: ImageAttachment[]) => Promise<void>;
+  send: (
+    text: string,
+    attachments?: ImageAttachment[],
+    opts?: { files?: string[]; thinking?: number | null },
+  ) => Promise<void>;
   resumeTurn: () => Promise<void>;
   compact: () => Promise<void>;
   refreshCommands: (cwd: string) => Promise<void>;
@@ -196,7 +200,7 @@ export const useStore = create<Store>()((set, get) => ({
   usageOpen: false,
   sidebarOpen: detectSidebarOpen(),
   starredIds: detectStarred(),
-  thinkMax: detectBool("bytw.thinkMax", false),
+  thinkLevel: detectThinkLevel(),
   fontScale: detectFontScale(),
   sendOnEnter: detectBool("bytw.sendOnEnter", true),
   reducedMotion: detectBool("bytw.reducedMotion", false),
@@ -259,14 +263,13 @@ export const useStore = create<Store>()((set, get) => ({
     });
   },
 
-  toggleThinkMax: () => {
-    const next = !get().thinkMax;
+  setThinkLevel: (level) => {
     try {
-      localStorage.setItem("bytw.thinkMax", next ? "1" : "0");
+      localStorage.setItem("bytw.think", level);
     } catch {
       /* ignore */
     }
-    set({ thinkMax: next });
+    set({ thinkLevel: level });
   },
 
   setFontScale: (scale) => {
@@ -600,7 +603,7 @@ export const useStore = create<Store>()((set, get) => ({
     }
   },
 
-  send: async (text, attachments) => {
+  send: async (text, attachments, opts) => {
     const id = get().activeId;
     const hasAttachments = !!attachments && attachments.length > 0;
     if (!id || (!text.trim() && !hasAttachments)) return;
@@ -613,6 +616,8 @@ export const useStore = create<Store>()((set, get) => ({
         model: sel?.model ?? null,
         agent: get().selectedAgent,
         attachments: hasAttachments ? attachments : null,
+        files: opts?.files?.length ? opts.files : null,
+        thinking: opts?.thinking ?? null,
       });
       set((st) => ({
         data: {
@@ -823,4 +828,27 @@ export function providerDisplayName(p: ProviderConfig): string {
 
 export function useT(): T {
   return dict[useStore((s) => s.lang)];
+}
+
+// ===== Think levels =====
+export type ThinkLevel = "auto" | "off" | "low" | "medium" | "high" | "max";
+
+export const THINK_BUDGET: Record<Exclude<ThinkLevel, "auto">, number> = {
+  off: 0,
+  low: 4096,
+  medium: 8192,
+  high: 16384,
+  max: 32768,
+};
+
+function detectThinkLevel(): ThinkLevel {
+  try {
+    const v = localStorage.getItem("bytw.think");
+    if (v && ["auto", "off", "low", "medium", "high", "max"].includes(v)) {
+      return v as ThinkLevel;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "auto";
 }

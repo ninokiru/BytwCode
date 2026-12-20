@@ -16,9 +16,64 @@ const PRESETS: Record<ProviderKind, { placeholder: string; hint: string }> = {
   },
   openai: {
     placeholder: "https://api.openai.com/v1",
-    hint: "Any OpenAI-compatible API: OpenAI, OpenRouter, Groq, DeepSeek, Ollama, your own API…",
+    hint: "OpenAI API — platform.openai.com",
+  },
+  deepseek: {
+    placeholder: "https://api.deepseek.com",
+    hint: "DeepSeek — deepseek-chat / deepseek-reasoner",
+  },
+  qwen: {
+    placeholder: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    hint: "Qwen via Alibaba DashScope (OpenAI-compatible mode)",
+  },
+  glm: {
+    placeholder: "https://open.bigmodel.cn/api/paas/v4",
+    hint: "GLM via Zhipu — glm-4-flash is free",
+  },
+  gemini: {
+    placeholder: "https://generativelanguage.googleapis.com/v1beta/openai",
+    hint: "Gemini via its OpenAI-compatible endpoint",
+  },
+  kimi: {
+    placeholder: "https://api.moonshot.ai/v1",
+    hint: "Kimi via Moonshot AI",
+  },
+  openrouter: {
+    placeholder: "https://openrouter.ai/api/v1",
+    hint: "OpenRouter — one key, 300+ models (type any model id)",
+  },
+  groq: {
+    placeholder: "https://api.groq.com/openai/v1",
+    hint: "Groq — free tier, very fast (Llama, Qwen, GPT-OSS)",
+  },
+  together: {
+    placeholder: "https://api.together.xyz/v1",
+    hint: "Together AI — open models hosted (Llama, Qwen, DeepSeek…)",
+  },
+  ollama: {
+    placeholder: "http://localhost:11434/v1",
+    hint: "Ollama local — no API key needed; type a pulled model name",
+  },
+  lmstudio: {
+    placeholder: "http://localhost:1234/v1",
+    hint: "LM Studio local — no API key needed",
   },
 };
+
+const KIND_OPTIONS: { value: ProviderKind; label: string }[] = [
+  { value: "anthropic", label: "Anthropic (Claude)" },
+  { value: "openai", label: "OpenAI (GPT)" },
+  { value: "deepseek", label: "DeepSeek" },
+  { value: "qwen", label: "Qwen (Alibaba)" },
+  { value: "glm", label: "GLM (Zhipu)" },
+  { value: "gemini", label: "Gemini (Google)" },
+  { value: "kimi", label: "Kimi (Moonshot)" },
+  { value: "openrouter", label: "OpenRouter" },
+  { value: "groq", label: "Groq" },
+  { value: "together", label: "Together AI" },
+  { value: "ollama", label: "Ollama (local)" },
+  { value: "lmstudio", label: "LM Studio (local)" },
+];
 
 interface QuickPreset {
   label: string;
@@ -131,8 +186,8 @@ export function SettingsModal() {
   const setSendOnEnter = useStore((s) => s.setSendOnEnter);
   const reducedMotion = useStore((s) => s.reducedMotion);
   const setReducedMotion = useStore((s) => s.setReducedMotion);
-  const thinkMax = useStore((s) => s.thinkMax);
-  const toggleThinkMax = useStore((s) => s.toggleThinkMax);
+  const thinkLevel = useStore((s) => s.thinkLevel);
+  const setThinkLevel = useStore((s) => s.setThinkLevel);
   const [diagLogs, setDiagLogs] = useState<DiagnosticEntry[]>([]);
   const [copiedReport, setCopiedReport] = useState(false);
   const [navQuery, setNavQuery] = useState("");
@@ -494,15 +549,30 @@ export function SettingsModal() {
                     </div>
                   </div>
                   <div className="setting-row-between">
-                    <span>Think Max (Ctrl+Shift+T)</span>
-                    <button
-                      type="button"
-                      className={`think-max-btn${thinkMax ? " active" : ""}`}
-                      onClick={toggleThinkMax}
-                    >
-                      <Icon name="sparkles" size={14} />
-                      <span>{thinkMax ? "ON" : "OFF"}</span>
-                    </button>
+                    <span>{t.thinkTitle} (Ctrl+Shift+T)</span>
+                    <div className="think-wrap">
+                      <button
+                        type="button"
+                        className={`think-max-btn${thinkLevel !== "auto" && thinkLevel !== "off" ? " active" : ""}`}
+                        onClick={() =>
+                          setThinkLevel(
+                            thinkLevel === "max"
+                              ? "off"
+                              : thinkLevel === "off"
+                                ? "medium"
+                                : thinkLevel === "medium"
+                                  ? "high"
+                                  : thinkLevel === "high"
+                                    ? "max"
+                                    : thinkLevel === "auto"
+                                      ? "off"
+                                      : "auto",
+                          )}
+                      >
+                        <Icon name="sparkles" size={14} />
+                        <span>{thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax"]}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div className="provider-card">
@@ -557,11 +627,14 @@ export function SettingsModal() {
                         compact
                         ariaLabel="Provider kind"
                         value={p.kind}
-                        options={[
-                          { value: "anthropic", label: "anthropic" },
-                          { value: "openai", label: "openai" },
-                        ]}
-                        onChange={(val) => updateProvider(i, { kind: val as ProviderKind })}
+                        options={KIND_OPTIONS}
+                        onChange={(val) => {
+                          const kind = val as ProviderKind;
+                          updateProvider(i, {
+                            kind,
+                            base_url: p.base_url.trim() ? p.base_url : PRESETS[kind].placeholder,
+                          });
+                        }}
                       />
                       <button
                         type="button"
@@ -625,7 +698,7 @@ export function SettingsModal() {
                         }}
                       />
                     </div>
-                    {p.kind === "openai" && (
+                    {p.kind !== "anthropic" && (
                       <>
                         <div className="provider-row">
                           <label className="field grow">
@@ -783,20 +856,50 @@ export function SettingsModal() {
                 <div className="provider-row">
                   <label className="field">
                     <span>{t.thinkingLabel}</span>
-                    <input
-                      type="number"
-                      min={0}
-                      step={1024}
-                      value={draft.thinking_budget ?? 0}
-                      onChange={(e) =>
+                    <Select
+                      ariaLabel={t.thinkingLabel}
+                      value={
+                        [0, 4096, 8192, 16384, 32768].includes(draft.thinking_budget ?? 0)
+                          ? String(draft.thinking_budget ?? 0)
+                          : "custom"
+                      }
+                      options={[
+                        { value: "0", label: t.thinkOff },
+                        { value: "4096", label: `${t.thinkLow} (4k)` },
+                        { value: "8192", label: `${t.thinkMedium} (8k)` },
+                        { value: "16384", label: `${t.thinkHigh} (16k)` },
+                        { value: "32768", label: `${t.thinkMax} (32k)` },
+                        { value: "custom", label: t.custom },
+                      ]}
+                      onChange={(val) =>
                         setDraft((d) => ({
                           ...d,
-                          thinking_budget: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                          thinking_budget:
+                            val === "custom" ? (d.thinking_budget || 8192) : Number(val),
                         }))
                       }
                     />
                   </label>
                 </div>
+                {![0, 4096, 8192, 16384, 32768].includes(draft.thinking_budget ?? 0) && (
+                  <div className="provider-row">
+                    <label className="field grow">
+                      <span>{t.custom}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={1024}
+                        value={draft.thinking_budget ?? 0}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            thinking_budget: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                          }))
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
                 <div className="provider-hint">{t.thinkingHint}</div>
 
                 <div className="section-label">{t.searchKeyLabel}</div>
@@ -1241,9 +1344,27 @@ export function SettingsModal() {
                     </div>
                   </div>
                   <div className="setting-row-between">
-                    <span>Think Max Aurora</span>
-                    <button type="button" className={`think-max-btn${thinkMax ? " active" : ""}`} onClick={toggleThinkMax}>
-                      <Icon name="sparkles" size={14} /><span>{thinkMax ? "ON" : "OFF"}</span>
+                    <span>{t.thinkTitle}</span>
+                    <button
+                      type="button"
+                      className={`think-max-btn${thinkLevel !== "auto" && thinkLevel !== "off" ? " active" : ""}`}
+                      onClick={() =>
+                        setThinkLevel(
+                          thinkLevel === "auto"
+                            ? "off"
+                            : thinkLevel === "off"
+                              ? "medium"
+                              : thinkLevel === "medium"
+                                ? "high"
+                                : thinkLevel === "high"
+                                  ? "max"
+                                  : thinkLevel === "max"
+                                    ? "auto"
+                                    : "auto",
+                        )}
+                    >
+                      <Icon name="sparkles" size={14} />
+                      <span>{thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax"]}</span>
                     </button>
                   </div>
                 </div>

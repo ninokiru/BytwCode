@@ -4742,3 +4742,64 @@ button:disabled {
 .aw-tree-file {
   padding-left: 16px;
 }
+
+/* ===== Think level menu + file attachments ===== */
+.think-wrap {
+  position: relative;
+  display: flex;
+}
+
+.think-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  min-width: 190px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  padding: 6px;
+  z-index: 30;
+}
+
+.think-menu .composer-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.think-menu .composer-menu-item:hover {
+  background: var(--panel2);
+}
+
+.think-menu .composer-menu-item.active {
+  color: var(--accent);
+}
+
+.think-menu .menu-name {
+  flex: 1;
+  text-align: left;
+}
+
+.att-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel2);
+  font-size: 12px;
+}
+
+.att-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -79,7 +79,19 @@ export interface SessionMeta {
   message_count: number;
 }
 
-export type ProviderKind = "anthropic" | "openai";
+export type ProviderKind =
+  | "anthropic"
+  | "openai"
+  | "deepseek"
+  | "qwen"
+  | "glm"
+  | "gemini"
+  | "kimi"
+  | "openrouter"
+  | "groq"
+  | "together"
+  | "ollama"
+  | "lmstudio";
 
 /** Declared model capabilities (default: all true) for custom/local endpoints. */
 export interface ProviderCapabilities {

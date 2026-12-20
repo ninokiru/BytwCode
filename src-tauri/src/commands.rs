@@ -211,6 +211,8 @@ pub async fn send_message(
     model: Option<String>,
     agent: Option<String>,
     attachments: Option<Vec<ImageAttachment>>,
+    files: Option<Vec<String>>,
+    thinking: Option<u32>,
 ) -> Result<Session, String> {
     let mut session =
         store::load_session(&app, &session_id)?.ok_or_else(|| "session not found".to_string())?;
@@ -238,6 +240,17 @@ pub async fn send_message(
                 a.media_type.trim().to_string()
             };
             blocks.push(Block::Image { media_type, data });
+        }
+    }
+    // Attached (non-image) files: reference them by path — the agent reads
+    // them with the read tool, so nothing is duplicated into the context.
+    if let Some(files) = files {
+        for f in files {
+            let f = f.trim();
+            if f.is_empty() {
+                continue;
+            }
+            blocks.push(Block::text(format!("[attached file: {f}]")));
         }
     }
     let msg = Message::new(Role::User, blocks);
@@ -309,7 +322,7 @@ pub async fn send_message(
     let sid = session_id.clone();
     let st = state.inner().clone();
     tauri::async_runtime::spawn(async move {
-        agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel).await;
+        agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel, thinking).await;
     });
 
     Ok(session)
@@ -466,6 +479,21 @@ pub async fn pick_folder() -> Result<Option<String>, String> {
     .map_err(|e| format!("dialog failed: {e}"))
 }
 
+/// Native multi-file picker for composer attachments (any file type). The
+/// agent receives the paths and reads them with the read tool.
+#[tauri::command]
+pub async fn pick_files() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .set_title("Attach files")
+            .pick_files()
+            .map(|paths| paths.iter().map(|p| p.to_string_lossy().to_string()).collect())
+            .unwrap_or_default()
+    })
+    .await
+    .map_err(|e| format!("dialog failed: {e}"))
+}
+
 // ---- Checkpoints (undo / rollback) ----------------------------------------
 
 #[tauri::command]
@@ -581,22 +609,16 @@ pub async fn test_provider(app: AppHandle, name: String) -> Result<String, Strin
         .filter(|m| !m.trim().is_empty())
         .ok_or_else(|| "add at least one model to this provider first".to_string())?;
     let base = if cfg.base_url.trim().is_empty() {
-        match cfg.kind {
-            crate::models::ProviderKind::Anthropic => "https://api.anthropic.com".to_string(),
-            crate::models::ProviderKind::Openai => "https://api.openai.com/v1".to_string(),
-        }
+        cfg.kind.default_base_url().to_string()
     } else {
         cfg.base_url.trim().trim_end_matches('/').to_string()
     };
-    let url = match cfg.kind {
-        crate::models::ProviderKind::Anthropic => format!("{base}/v1/messages"),
-        crate::models::ProviderKind::Openai => {
-            if base.ends_with("/chat/completions") {
-                base
-            } else {
-                format!("{base}/chat/completions")
-            }
-        }
+    let url = if cfg.kind.is_anthropic() {
+        format!("{base}/v1/messages")
+    } else if base.ends_with("/chat/completions") {
+        base
+    } else {
+        format!("{base}/chat/completions")
     };
     let body = json!({
         "model": model,
@@ -610,17 +632,12 @@ pub async fn test_provider(app: AppHandle, name: String) -> Result<String, Strin
         .post(&url)
         .header("content-type", "application/json")
         .json(&body);
-    match cfg.kind {
-        crate::models::ProviderKind::Anthropic => {
-            req = req
-                .header("x-api-key", &cfg.api_key)
-                .header("anthropic-version", "2023-06-01");
-        }
-        crate::models::ProviderKind::Openai => {
-            if !cfg.api_key.is_empty() {
-                req = req.header("Authorization", format!("Bearer {}", cfg.api_key));
-            }
-        }
+    if cfg.kind.is_anthropic() {
+        req = req
+            .header("x-api-key", &cfg.api_key)
+            .header("anthropic-version", "2023-06-01");
+    } else if !cfg.api_key.is_empty() {
+        req = req.header("Authorization", format!("Bearer {}", cfg.api_key));
     }
     let resp = req.send().await.map_err(|e| format!("request failed: {e}"))?;
     let ms = start.elapsed().as_millis();
@@ -818,7 +835,7 @@ pub async fn resume_turn(
     let sid = session_id.clone();
     let st = state.inner().clone();
     tauri::async_runtime::spawn(async move {
-        agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel).await;
+        agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel, None).await;
     });
     Ok(session)
 }

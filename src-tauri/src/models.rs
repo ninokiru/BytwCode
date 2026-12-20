@@ -239,6 +239,40 @@ impl From<&Session> for SessionMeta {
 pub enum ProviderKind {
     Anthropic,
     Openai,
+    Deepseek,
+    Qwen,
+    Glm,
+    Gemini,
+    Kimi,
+    Openrouter,
+    Groq,
+    Together,
+    Ollama,
+    Lmstudio,
+}
+
+impl ProviderKind {
+    /// Default API base when the user leaves base_url empty.
+    pub fn default_base_url(&self) -> &'static str {
+        match self {
+            ProviderKind::Anthropic => "https://api.anthropic.com",
+            ProviderKind::Openai => "https://api.openai.com/v1",
+            ProviderKind::Deepseek => "https://api.deepseek.com",
+            ProviderKind::Qwen => "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            ProviderKind::Glm => "https://open.bigmodel.cn/api/paas/v4",
+            ProviderKind::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai",
+            ProviderKind::Kimi => "https://api.moonshot.ai/v1",
+            ProviderKind::Openrouter => "https://openrouter.ai/api/v1",
+            ProviderKind::Groq => "https://api.groq.com/openai/v1",
+            ProviderKind::Together => "https://api.together.xyz/v1",
+            ProviderKind::Ollama => "http://localhost:11434/v1",
+            ProviderKind::Lmstudio => "http://localhost:1234/v1",
+        }
+    }
+
+    pub fn is_anthropic(&self) -> bool {
+        matches!(self, ProviderKind::Anthropic)
+    }
 }
 
 /// Declared model capabilities instead of guessing from the model name.

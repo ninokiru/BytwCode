@@ -20,12 +20,12 @@ export default function App() {
   const lastError = useStore((s) => s.lastError);
   const theme = useStore((s) => s.theme);
   const fontScale = useStore((s) => s.fontScale);
-  const thinkMax = useStore((s) => s.thinkMax);
   const reducedMotion = useStore((s) => s.reducedMotion);
   const usageOpen = useStore((s) => s.usageOpen);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const toggleSidebar = useStore((s) => s.toggleSidebar);
-  const toggleThinkMax = useStore((s) => s.toggleThinkMax);
+  const thinkLevel = useStore((s) => s.thinkLevel);
+  const setThinkLevel = useStore((s) => s.setThinkLevel);
   const newSession = useStore((s) => s.newSession);
   const openSettings = useStore((s) => s.openSettings);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -69,8 +69,9 @@ export default function App() {
   }, [fontScale]);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-think-max", thinkMax ? "on" : "off");
-  }, [thinkMax]);
+    const active = thinkLevel !== "auto" && thinkLevel !== "off";
+    document.documentElement.setAttribute("data-think-max", active ? "on" : "off");
+  }, [thinkLevel]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-reduced-motion", reducedMotion ? "on" : "off");
@@ -89,7 +90,9 @@ export default function App() {
         toggleSidebar();
       } else if (mod && e.shiftKey && k === "t") {
         e.preventDefault();
-        toggleThinkMax();
+        const order = ["auto", "off", "low", "medium", "high", "max"] as const;
+        const idx = order.indexOf(thinkLevel);
+        setThinkLevel(order[(idx + 1) % order.length]);
       } else if (mod && k === "n") {
         e.preventDefault();
         void newSession();
@@ -100,10 +103,10 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleSidebar, toggleThinkMax, newSession, openSettings]);
+  }, [toggleSidebar, thinkLevel, setThinkLevel, newSession, openSettings]);
 
   return (
-    <div className={`app${sidebarOpen ? "" : " sidebar-collapsed"}${thinkMax ? " think-max-active" : ""}`}>
+    <div className={`app${sidebarOpen ? "" : " sidebar-collapsed"}${thinkLevel !== "auto" && thinkLevel !== "off" ? " think-max-active" : ""}`}>
       <Sidebar />
       {sidebarOpen && <div className="sidebar-backdrop" onClick={toggleSidebar} />}
       <div className="main">

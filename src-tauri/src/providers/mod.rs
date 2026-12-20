@@ -55,7 +55,10 @@ pub async fn stream_chat(
             )
             .await
         }
-        crate::models::ProviderKind::Openai => {
+        // Every non-Anthropic kind is OpenAI-compatible (OpenAI, DeepSeek,
+        // Qwen, GLM, Gemini, Kimi, OpenRouter, Groq, Together, Ollama,
+        // LM Studio, custom).
+        _ => {
             openai::stream(
                 &cfg,
                 &model,
