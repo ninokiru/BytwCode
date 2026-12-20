@@ -255,6 +255,8 @@ mod tests {
 #[cfg(test)]
 mod bench_tests {
     use super::*;
+    use crate::agent::{fit_history, is_valid_start, message_tokens};
+    use crate::compact::{is_clean_start, pick_cut};
     use crate::models::{Block, Message, Role};
     use std::time::Instant;
 

@@ -472,7 +472,7 @@ pub(crate) fn message_tokens(m: &Message) -> usize {
 
 /// A message that can legally start a request: a plain user turn (not an
 /// assistant turn and not an orphaned tool_result user turn).
-fn is_valid_start(m: &Message) -> bool {
+pub(crate) fn is_valid_start(m: &Message) -> bool {
     m.role == Role::User
         && !m.blocks.is_empty()
         && !m.blocks.iter().any(|b| matches!(b, Block::ToolResult { .. }))
@@ -541,7 +541,7 @@ fn shorten_middle(text: &str, cap: usize) -> String {
 /// Anthropic and OpenAI message formats stay valid. The bool reports whether
 /// the result actually fits — the caller must NOT send the request when it
 /// is false (final request budget guard).
-fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
+pub(crate) fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     if messages.is_empty() {
         return (Vec::new(), true);
     }

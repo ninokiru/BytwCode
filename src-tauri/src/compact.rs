@@ -55,7 +55,7 @@ pub fn transcript(messages: &[Message], per_result_chars: usize, total_cap: usiz
     out
 }
 
-fn is_clean_start(m: &Message) -> bool {
+pub(crate) fn is_clean_start(m: &Message) -> bool {
     m.role == Role::User
         && !m.blocks.is_empty()
         && !m.blocks.iter().any(|b| matches!(b, Block::ToolResult { .. }))
