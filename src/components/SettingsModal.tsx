@@ -4,6 +4,7 @@ import { useStore, useT } from "../store";
 import { Icon, type IconName } from "./Icon";
 import { Select } from "./Select";
 import type { ProviderConfig, ProviderKind, Settings } from "../types";
+import { nextThinkLevel } from "../store";
 import { UpdatePanel } from "./UpdateUI";
 import { clearDiagnostics, formatDiagnosticsReport, subscribeDiagnostics, type DiagnosticEntry } from "../utils/diagnostics";
 
@@ -601,7 +602,7 @@ export function SettingsModal() {
                           )}
                       >
                         <Icon name="sparkles" size={14} />
-                        <span>{thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax"]}</span>
+                        <span>{thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax" | "thinkUltra"]}</span>
                       </button>
                     </div>
                   </div>
@@ -925,6 +926,7 @@ export function SettingsModal() {
                         { value: "8192", label: `${t.thinkMedium} (8k)` },
                         { value: "16384", label: `${t.thinkHigh} (16k)` },
                         { value: "32768", label: `${t.thinkMax} (32k)` },
+                        { value: "63999", label: `${t.thinkUltra} (64k)` },
                         { value: "custom", label: t.custom },
                       ]}
                       onChange={(val) =>
@@ -937,7 +939,7 @@ export function SettingsModal() {
                     />
                   </label>
                 </div>
-                {![0, 4096, 8192, 16384, 32768].includes(draft.thinking_budget ?? 0) && (
+                {![0, 4096, 8192, 16384, 32768, 63999].includes(draft.thinking_budget ?? 0) && (
                   <div className="provider-row">
                     <label className="field grow">
                       <span>{t.custom}</span>
@@ -1406,17 +1408,7 @@ export function SettingsModal() {
                       className={`think-max-btn${thinkLevel !== "auto" && thinkLevel !== "off" ? " active" : ""}`}
                       onClick={() =>
                         setThinkLevel(
-                          thinkLevel === "auto"
-                            ? "off"
-                            : thinkLevel === "off"
-                              ? "medium"
-                              : thinkLevel === "medium"
-                                ? "high"
-                                : thinkLevel === "high"
-                                  ? "max"
-                                  : thinkLevel === "max"
-                                    ? "auto"
-                                    : "auto",
+                          nextThinkLevel(thinkLevel),
                         )}
                     >
                       <Icon name="sparkles" size={14} />

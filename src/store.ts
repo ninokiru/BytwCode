@@ -843,7 +843,7 @@ export function useT(): T {
 }
 
 // ===== Think levels =====
-export type ThinkLevel = "auto" | "off" | "low" | "medium" | "high" | "max";
+export type ThinkLevel = "auto" | "off" | "low" | "medium" | "high" | "max" | "ultra";
 
 export const THINK_BUDGET: Record<Exclude<ThinkLevel, "auto">, number> = {
   off: 0,
@@ -851,12 +851,18 @@ export const THINK_BUDGET: Record<Exclude<ThinkLevel, "auto">, number> = {
   medium: 8192,
   high: 16384,
   max: 32768,
+  ultra: 63999,
 };
+
+export function nextThinkLevel(level: ThinkLevel): ThinkLevel {
+  const order: ThinkLevel[] = ["auto", "off", "low", "medium", "high", "max", "ultra"];
+  return order[(order.indexOf(level) + 1) % order.length];
+}
 
 function detectThinkLevel(): ThinkLevel {
   try {
     const v = localStorage.getItem("bytw.think");
-    if (v && ["auto", "off", "low", "medium", "high", "max"].includes(v)) {
+    if (v && ["auto", "off", "low", "medium", "high", "max", "ultra"].includes(v)) {
       return v as ThinkLevel;
     }
   } catch {

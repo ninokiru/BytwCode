@@ -388,7 +388,7 @@ export function Composer({ centered }: { centered?: boolean }) {
             >
               <Icon name="sparkles" size={14} />
               <span className="think-max-label">
-                {thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax"]}
+                {thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax" | "thinkUltra"]}
               </span>
               <Icon name="chevDown" size={11} />
             </button>
@@ -402,6 +402,7 @@ export function Composer({ centered }: { centered?: boolean }) {
                     ["medium", t.thinkMedium],
                     ["high", t.thinkHigh],
                     ["max", t.thinkMax],
+                    ["ultra", t.thinkUltra],
                   ] as [ThinkLevel, string][]
                 ).map(([id, label]) => (
                   <button

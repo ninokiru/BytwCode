@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useStore } from "./store";
+import { useStore, nextThinkLevel } from "./store";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { Chat } from "./components/Chat";
@@ -92,9 +92,7 @@ export default function App() {
         toggleSidebar();
       } else if (mod && e.shiftKey && k === "t") {
         e.preventDefault();
-        const order = ["auto", "off", "low", "medium", "high", "max"] as const;
-        const idx = order.indexOf(thinkLevel);
-        setThinkLevel(order[(idx + 1) % order.length]);
+        setThinkLevel(nextThinkLevel(thinkLevel));
       } else if (mod && k === "n") {
         e.preventDefault();
         void newSession();

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore, useT } from "../store";
+import { useStore, useT, nextThinkLevel } from "../store";
 
 interface PaletteItem {
   id: string;
@@ -55,11 +55,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
       id: "think-max",
       label: `Think level: ${thinkLevel}`,
       hint: "Ctrl+Shift+T",
-      run: () => {
-        const order = ["auto", "off", "low", "medium", "high", "max"] as const;
-        const idx = order.indexOf(thinkLevel);
-        setThinkLevel(order[(idx + 1) % order.length]);
-      },
+      run: () => setThinkLevel(nextThinkLevel(thinkLevel)),
     });
     out.push({ id: "usage", label: "Token & Cost Usage", hint: "action", run: () => openUsage() });
     out.push({ id: "mode-build", label: `Mode: ${t.agentBuild}`, hint: t.agentBuildDesc, run: () => setSelectedAgent("build") });

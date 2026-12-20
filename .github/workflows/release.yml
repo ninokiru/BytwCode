@@ -104,6 +104,28 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+
+      # Create (or reuse) the release FIRST, explicitly non-draft, then hand
+      # its id to tauri-action for asset upload. This removes all ambiguity
+      # from tauri-action's release resolution (drafts, tag races, etc.).
+      - id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          NAME: ${{ steps.meta.outputs.name }}
+          NOTES: ${{ steps.notes.outputs.body }}
+        run: |
+          printf '%s' "$NOTES" > notes.md
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId -q .databaseId > rel_id.txt 2>/dev/null && [ -s rel_id.txt ]; then
+            echo "release exists — uploading assets to it"
+          else
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" \
+              --title "$NAME" --notes-file notes.md --prerelease > /dev/null
+          fi
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId -q .databaseId > rel_id.txt
+          echo "id=$(cat rel_id.txt)" >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -111,29 +133,8 @@ jobs:
           # password-protect it, also add TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         with:
-          tagName: ${{ steps.meta.outputs.tag }}
-          releaseName: ${{ steps.meta.outputs.name }}
-          releaseBody: ${{ steps.notes.outputs.body }}
-          releaseDraft: true
-          prerelease: true
+          releaseId: ${{ steps.release.outputs.id }}
           # Writes latest.json (updater manifest) into the release assets;
           # NSIS setup.exe is preferred because updater installMode is "passive".
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
-
-      # Mark the version as released only after a successful build, so a
-      # failed build can be retried by re-pushing without touching versions.
-      # Idempotent: if the tag already exists on the remote (e.g. the release
-      # was deleted and rebuilt), pushing again would fail the whole run.
-      - name: Tag released version
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          TAG="${{ steps.meta.outputs.tag }}"
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "tag $TAG already exists on the remote — skip"
-          else
-            git tag "$TAG"
-            git push origin "$TAG"
-          fi
