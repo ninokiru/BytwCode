@@ -33,15 +33,16 @@ jobs:
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           RELEASE=yes
-          # Skip only when a PUBLISHED release for this version already exists
-          # (exact tag "v$VERSION" or date-coded "v$VERSION-B*"). Drafts and
-          # deleted tags never block a build.
+          # Date-coded scheme: skip only when TODAY'S dated build for this
+          # version is already published (v$VERSION-B<DDMMYY>-*). Older
+          # releases and drafts never block; tomorrow gets a fresh code.
+          DATE=$(date -u +%d%m%y)
           ESCAPED_VERSION=$(printf '%s' "$VERSION" | sed 's/[.[\*^$()+?{|]/\\&/g')
           PUBLISHED=$(gh api "repos/${{ github.repository }}/releases?per_page=100" \
             -q '.[] | select(.draft == false) | .tag_name' \
-            | grep -cE "^v${ESCAPED_VERSION}(-|$)" || true)
+            | grep -cE "^v${ESCAPED_VERSION}-B${DATE}-" || true)
           if [ "$PUBLISHED" != "0" ]; then
-            echo "a published release for v$VERSION already exists — skip"
+            echo "a published build for v$VERSION B$DATE already exists — skip"
             RELEASE=no
           fi
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"

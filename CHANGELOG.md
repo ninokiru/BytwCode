@@ -6,6 +6,36 @@ All notable changes to **BytwCode** — latest first.
 > bumps it; the build code updates automatically per release date.
 > `B191226` = **B**ytw, day **19**, month **12**, year **2026**.
 
+## v0.0.2 B191226 beta
+
+### Highlights
+
+- **Full UI redesign (owner-crafted):** flat white/black theme, Inter typography
+  (bundled offline), custom searchable model picker, per-theme brand mark, and a
+  feather-style icon set across the whole app.
+- Hardened rendering: error boundary + global error capture mean a crash shows
+  a message instead of a blank window.
+
+### [Add]
+
+- **New chat starts instantly** — no folder picker required; the working
+  directory defaults to the last used project and can be changed any time from
+  the top bar (opencode-style).
+- Searchable model picker dropdown (provider-grouped, type to filter).
+- `utils/diagnostics.ts` global error capture + `ErrorBoundary` component.
+
+### [Fixed]
+
+- **White screen on session load** — React #310 (hooks after an early return in
+  the Chat component); all hooks now run unconditionally.
+- Release pipeline: `shell: bash` for the date/notes steps on Windows runners;
+  releases publish non-draft with date-coded tags (`v<semver>-B<DDMMYY>-beta`);
+  the skip check is date-aware, so older releases never block a fresh build.
+
+### [Change]
+
+- Icon set extended: sidebar, plus, eye/eye-off, check, copy, sparkles, chevron.
+
 ## v0.0.1 B191226 beta
 
 ### Highlights

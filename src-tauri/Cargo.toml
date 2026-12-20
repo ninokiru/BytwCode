@@ -1,6 +1,6 @@
 [package]
 name = "bytwcode"
-version = "0.0.1"
+version = "0.0.2"
 description = "BytwCode - AI coding agent for desktop"
 authors = ["you"]
 edition = "2024"
