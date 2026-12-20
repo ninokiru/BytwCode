@@ -52,6 +52,9 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Self-update polish** — the updater (auto-check at startup, signed
+  downloads with progress, passive install + relaunch, Settings → Updates
+  panel) now also re-checks every 6 hours while the app is open.
 - **AEAD vault (XChaCha20-Poly1305)** — the key fallback layer now seals
   every secret with authenticated encryption: random 192-bit nonce per write,
   the account name as AAD (swapping entries between accounts fails

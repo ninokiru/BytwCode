@@ -20,7 +20,6 @@
 //!   on top of the vault (planned); the vault key today is random, not
 //!   password-derived, so no KDF is needed yet.
 
-#[cfg(windows)]
 use tauri::AppHandle;
 
 #[cfg(windows)]

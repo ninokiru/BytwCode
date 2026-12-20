@@ -208,6 +208,8 @@ let errorTimer: ReturnType<typeof setTimeout> | null = null;
  * question asked, turn errored). Fails silently when notifications are denied
  * or unavailable. */
 let notifRequested = false;
+let updateTimer: number | undefined;
+
 export async function notifyOS(title: string, body: string): Promise<void> {
   try {
     if (!document.hasFocus()) {
@@ -335,6 +337,10 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   cleanup: () => {
+    if (updateTimer) {
+      clearInterval(updateTimer);
+      updateTimer = undefined;
+    }
     for (const fn of unlisteners) {
       try {
         fn();
@@ -561,6 +567,11 @@ export const useStore = create<Store>()((set, get) => ({
       return;
     }
     unlisteners.push(...nextListeners);
+
+    // Periodic update re-check while the app stays open (every 6 hours).
+    updateTimer = window.setInterval(() => {
+      if (isTauri()) void get().checkUpdate();
+    }, 6 * 60 * 60 * 1000);
   },
 
   refreshSettings: async () => {
