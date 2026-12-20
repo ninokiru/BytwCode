@@ -419,7 +419,7 @@ mod integration_tests {
     }
 
     async fn run(name: &str, input: Value, cwd: &std::path::Path) -> Result<String, String> {
-        execute(name, input, cwd.to_str().unwrap(), true).await
+        execute(name, &input, cwd.to_str().unwrap(), true).await
     }
 
     #[tokio::test]
@@ -475,7 +475,7 @@ mod integration_tests {
         let ws = temp_ws("grep_glob");
         fs::write(ws.join("src.rs"), "fn find_me() {}\nlet other = 1;\n").unwrap();
         fs::create_dir_all(ws.join("sub")).unwrap();
-        fs::write(ws.join("sub", "b.rs"), "struct Thing;\n").unwrap();
+        fs::write(ws.join("sub").join("b.rs"), "struct Thing;\n").unwrap();
         let grep = run(
             "grep",
             serde_json::json!({"pattern": "find_me", "path": "."}),

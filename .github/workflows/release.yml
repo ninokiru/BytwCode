@@ -12,9 +12,10 @@ name: Release
 # - If a build fails after creating the release, the failure step deletes it
 #   when it is still incomplete, so nothing stale is ever left behind.
 
+# MANUAL ONLY (owner decision): releases are cut deliberately, not on every
+# push. CI gates the code; this workflow builds + publishes when the owner
+# clicks "Run workflow".
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

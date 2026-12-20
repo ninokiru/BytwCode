@@ -177,7 +177,7 @@ pub async fn compact_history(
         return Err("Nothing older to compact yet.".to_string());
     }
     let transcript = transcript(&session.messages[..cut], 1_500, 80_000);
-    let summary = summarize(cfg, model, &transcript).await?;
+    let summary = summarize(cfg, model, &transcript, context_limit).await?;
 
     let summary_user = Message::new(
         Role::User,

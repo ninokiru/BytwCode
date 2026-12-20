@@ -52,6 +52,8 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Release is now manual** — the owner cuts a release with "Run workflow"
+  instead of every push building one; CI gates the code either way.
 - **Release hardening (round 2)** — completeness is judged by the five
   REQUIRED asset names (latest.json, setup.exe + .sig, msi + .sig) instead
   of an asset count, so a failed build that uploaded 3-4 files can no longer

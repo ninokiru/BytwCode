@@ -66,6 +66,7 @@ jobs:
         working-directory: src-tauri
       - name: Report errors to issue
         if: failure()
+        continue-on-error: true
         working-directory: src-tauri
         shell: bash
         env:
