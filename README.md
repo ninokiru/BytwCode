@@ -35,11 +35,11 @@ npm run dev        # chỉ UI (React) trên browser — IPC sẽ báo lỗi, bì
 Code Rust được **kiểm tra & build hoàn toàn trên GitHub Actions**:
 
 - **CI** — mỗi push: `tsc + vite build` (frontend) + `cargo clippy` (Rust, Windows runner)
-- **Release** — push tag `v*` (hoặc chạy tay workflow): build NSIS/MSI, đính kèm GitHub Release (draft)
+- **Release** — tự động khi `version` trong `src-tauri/tauri.conf.json` chưa có release;
+  tag dạng `v<semver>-B<DDMMYY>-beta` (mã ngày tự sinh, vd `B191226` = 19/12/2026).
+  Semver chỉ nâng khi owner yêu cầu; cùng ngày chỉ build 1 lần.
 
-```bash
-git tag v0.1.0 && git push origin v0.1.0   # → Actions build .exe → tải ở Releases
-```
+Tải bản mới nhất ở tab **Releases** (`BytwCode_<ver>_x64-setup.exe`).
 
 ## Cấu hình provider (trong app: ⚙ Settings)
 
