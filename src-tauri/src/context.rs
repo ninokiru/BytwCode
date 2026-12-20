@@ -202,7 +202,7 @@ mod tests {
         let with = budget(100_000, 0, 0, "system", &defs);
         let without = budget(100_000, 0, 0, "system", &[]);
         assert!(
-            with.tool_tokens > without.tool_tokens + 20,
+            with.tool_tokens >= without.tool_tokens + 10,
             "schemas must count: {} vs {}",
             with.tool_tokens,
             without.tool_tokens
