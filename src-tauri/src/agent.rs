@@ -757,7 +757,7 @@ async fn exec_tool(
             .get("limit")
             .and_then(|v| v.as_u64())
             .unwrap_or(15)
-            .clamp(1, 50) as usize;
+            .clamp(1, 50) as u32;
         return tauri::async_runtime::spawn_blocking(move || crate::git::log(&cwd, limit))
             .await
             .map_err(|e| format!("git_log task failed: {e}"))?

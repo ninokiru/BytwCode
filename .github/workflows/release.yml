@@ -99,7 +99,6 @@ jobs:
           # password-protect it, also add TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         with:
-          projectName: BytwCode
           tagName: ${{ steps.meta.outputs.tag }}
           releaseName: ${{ steps.meta.outputs.name }}
           releaseBody: ${{ steps.notes.outputs.body }}
@@ -107,7 +106,7 @@ jobs:
           prerelease: true
           # Writes latest.json (updater manifest) into the release assets;
           # NSIS setup.exe is preferred because updater installMode is "passive".
-          uploadUpdaterJson: true
+          includeUpdaterJson: true
           updaterJsonPreferNsis: true
 
       # Mark the version as released only after a successful build, so a
