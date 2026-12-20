@@ -584,7 +584,7 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     let kept = &messages[chosen..];
     let total: usize = costs[chosen..].iter().sum();
     if total <= budget {
-        return (prepend_goal(kept, messages, budget), true);
+        return (prepend_goal(kept, &messages, budget), true);
     }
     let final_shrunk = compact_tool_results(kept, budget);
     let fits = final_shrunk.iter().map(message_tokens).sum::<usize>() <= budget;
