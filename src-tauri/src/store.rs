@@ -35,20 +35,20 @@ pub fn load_settings(app: &AppHandle) -> Result<Settings, String> {
         let account = provider_account(&p.name);
         p.api_key_set = !p.api_key.is_empty();
         if p.api_key.is_empty() {
-            if let Some(key) = crate::secrets::get(&account) {
+            if let Some(key) = crate::secrets::get(app, &account) {
                 p.api_key = key;
                 p.api_key_set = true;
             }
-        } else if crate::secrets::set(&account, &p.api_key) {
+        } else if crate::secrets::set(app, &account, &p.api_key) {
             p.api_key.clear();
             migrated = true;
         }
     }
     if settings.search_api_key.is_empty() {
-        if let Some(key) = crate::secrets::get(SEARCH_ACCOUNT) {
+        if let Some(key) = crate::secrets::get(app, SEARCH_ACCOUNT) {
             settings.search_api_key = key;
         }
-    } else if crate::secrets::set(SEARCH_ACCOUNT, &settings.search_api_key) {
+    } else if crate::secrets::set(app, SEARCH_ACCOUNT, &settings.search_api_key) {
         settings.search_api_key.clear();
         migrated = true;
     }
@@ -70,7 +70,7 @@ pub fn save_settings(app: &AppHandle, settings: &Settings) -> Result<(), String>
     for p in &mut disk.providers {
         if !p.api_key.is_empty() {
             let account = provider_account(&p.name);
-            if crate::secrets::set(&account, &p.api_key) {
+            if crate::secrets::set(app, &account, &p.api_key) {
                 p.api_key.clear();
             } else {
                 unsecured.push(p.name.clone());
@@ -78,7 +78,7 @@ pub fn save_settings(app: &AppHandle, settings: &Settings) -> Result<(), String>
         }
     }
     if !disk.search_api_key.is_empty() {
-        if crate::secrets::set(SEARCH_ACCOUNT, &disk.search_api_key) {
+        if crate::secrets::set(app, SEARCH_ACCOUNT, &disk.search_api_key) {
             disk.search_api_key.clear();
         } else {
             unsecured.push("Brave Search".to_string());

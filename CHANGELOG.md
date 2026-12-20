@@ -52,6 +52,10 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Encrypted key fallback (DPAPI)** — when the Windows Credential Manager
+  is unavailable, API keys are encrypted with DPAPI (`CryptProtectData`,
+  per-user) into `secrets.json` instead of being refused or written
+  plaintext; plaintext keys from old settings files are migrated on load.
 - **Release is now manual** — the owner cuts a release with "Run workflow"
   instead of every push building one; CI gates the code either way.
 - **Release hardening (round 2)** — completeness is judged by the five
