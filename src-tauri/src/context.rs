@@ -360,13 +360,17 @@ mod bench_tests {
             let (fit, fits) = fit_history(&messages, budget);
             assert!(fits, "budget {budget}");
             assert!(fit.iter().any(|m| m.id == "u2"), "budget {budget}: newest turn lost");
+            // Small windows must truncate (with a marker); a 128k window
+            // legitimately keeps the 100k-char payload whole.
             let has_marker = fit.iter().any(|m| {
                 m.blocks.iter().any(|b| match b {
                     Block::ToolResult { content, .. } => content.contains("chars omitted"),
                     _ => false,
                 })
             });
-            assert!(has_marker, "budget {budget}: payload must carry a truncation marker");
+            if budget <= 8_000 {
+                assert!(has_marker, "budget {budget}: payload must be truncated with a marker");
+            }
         }
     }
 

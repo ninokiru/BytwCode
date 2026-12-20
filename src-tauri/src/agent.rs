@@ -566,14 +566,26 @@ pub(crate) fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>,
     // 2. Drop the oldest turns.
     // 3. Clamp remaining oversized blocks harder (final guard reports
     //    failure if even that cannot fit).
+    // Reserve room for the protected goal (first message) so prepending it
+    // can never push the request over budget (P1 fix).
+    let goal_tokens = match messages.first() {
+        Some(first)
+            if is_valid_start(first) && message_tokens(first) <= (budget / 50).max(200) =>
+        {
+            message_tokens(first)
+        }
+        _ => 0,
+    };
+    let with_goal = budget.saturating_sub(goal_tokens);
+
     let kept_full = &messages[base_start..];
     let full_total: usize = kept_full.iter().map(message_tokens).sum();
-    if full_total <= budget {
+    if full_total <= with_goal {
         return (kept_full.to_vec(), true);
     }
-    let shrunk = compact_tool_results(kept_full, budget);
+    let shrunk = compact_tool_results(kept_full, with_goal);
     let shrunk_total: usize = shrunk.iter().map(message_tokens).sum();
-    if shrunk_total <= budget {
+    if shrunk_total <= with_goal {
         let out = prepend_goal(&shrunk, &messages, budget);
         let fits = out.iter().map(message_tokens).sum::<usize>() <= budget;
         return (out, fits);
@@ -585,18 +597,18 @@ pub(crate) fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>,
     for &s in starts.iter().rev() {
         chosen = s;
         let tail: usize = costs[s..].iter().sum();
-        if tail <= budget {
+        if tail <= with_goal {
             break;
         }
     }
     let kept = &messages[chosen..];
     let total: usize = costs[chosen..].iter().sum();
-    if total <= budget {
+    if total <= with_goal {
         let out = prepend_goal(kept, &messages, budget);
         let fits = out.iter().map(message_tokens).sum::<usize>() <= budget;
         return (out, fits);
     }
-    let final_shrunk = compact_tool_results(kept, budget);
+    let final_shrunk = compact_tool_results(kept, with_goal);
     let fits = final_shrunk.iter().map(message_tokens).sum::<usize>() <= budget;
     (final_shrunk, fits)
 }

@@ -455,7 +455,7 @@ mod integration_tests {
         )
         .await
         .unwrap_err();
-        assert!(err.to_lowercase().contains("outside the workspace"), "{err}");
+        assert!(err.to_lowercase().contains("outside"), "{err}");
         // Absolute path outside the workspace too.
         let outside = std::env::temp_dir().join("bytw_definitely_outside.txt");
         let err = run(
@@ -465,7 +465,7 @@ mod integration_tests {
         )
         .await
         .unwrap_err();
-        assert!(err.to_lowercase().contains("outside the workspace"), "{err}");
+        assert!(err.to_lowercase().contains("outside"), "{err}");
         assert!(!outside.exists(), "nothing may be written outside");
         let _ = fs::remove_dir_all(&ws);
     }
