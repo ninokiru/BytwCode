@@ -67,10 +67,12 @@ jobs:
           PREFIX="v${VERSION}-B${DATE}-"
           # Per-day build index: highest -N already used on the remote + 1.
           # Numbers are never reused, even if an older release was deleted.
-          LAST=$(git ls-remote --tags origin "refs/tags/${PREFIX}*" \
-            | grep -oE "${PREFIX}[0-9]+" \
-            | grep -oE "[0-9]+$" \
-            | sort -n | tail -1)
+          # Legacy numberless tags (…-B201226-beta) simply don't match the
+          # digit pattern; every pipe stage tolerates "no match" (pipefail).
+          LAST=$( { git ls-remote --tags origin "refs/tags/${PREFIX}*" || true; } \
+            | { grep -oE "${PREFIX}[0-9]+" || true; } \
+            | { grep -oE "[0-9]+$" || true; } \
+            | sort -n | tail -1 )
           N=${LAST:-0}
           N=$((N + 1))
           echo "tag=${PREFIX}${N}-${RELEASE_SUFFIX}" >> "$GITHUB_OUTPUT"
