@@ -547,14 +547,32 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     }
     // Pass 0: clamp single oversized blocks (giant pastes, huge tool inputs).
     let messages = clamp_oversized(messages, 40_000);
-    let costs: Vec<usize> = messages.iter().map(message_tokens).collect();
     let starts: Vec<usize> = (0..messages.len())
         .filter(|&i| is_valid_start(&messages[i]))
         .collect();
     let Some(&last_start) = starts.last() else {
         return (messages.to_vec(), true);
     };
-    // Walk from the newest valid boundary backwards until the tail fits.
+
+    // Priority order when over budget (cheapest information loss first):
+    // 1. Shrink bulky tool-result payloads (build logs, dumps) — the turns
+    //    stay, only the noise goes.
+    // 2. Drop the oldest turns.
+    // 3. Clamp remaining oversized blocks harder (final guard reports
+    //    failure if even that cannot fit).
+    let kept_full = &messages[last_start..];
+    let full_total: usize = kept_full.iter().map(message_tokens).sum();
+    if full_total <= budget {
+        return (kept_full.to_vec(), true);
+    }
+    let shrunk = compact_tool_results(kept_full, budget);
+    let shrunk_total: usize = shrunk.iter().map(message_tokens).sum();
+    if shrunk_total <= budget {
+        return (prepend_goal(&shrunk, messages, budget), true);
+    }
+
+    // Pass 2: drop oldest turns until the tail fits.
+    let costs: Vec<usize> = messages.iter().map(message_tokens).collect();
     let mut chosen = last_start;
     for &s in starts.iter().rev() {
         chosen = s;
@@ -566,12 +584,37 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     let kept = &messages[chosen..];
     let total: usize = costs[chosen..].iter().sum();
     if total <= budget {
-        return (kept.to_vec(), true);
+        return (prepend_goal(kept, messages, budget), true);
     }
-    // Still too big (e.g. one giant tool result) — shrink tool_result payloads.
-    let shrunk = compact_tool_results(kept, budget);
-    let fits = shrunk.iter().map(message_tokens).sum::<usize>() <= budget;
-    (shrunk, fits)
+    let final_shrunk = compact_tool_results(kept, budget);
+    let fits = final_shrunk.iter().map(message_tokens).sum::<usize>() <= budget;
+    (final_shrunk, fits)
+}
+
+/// Priority-based selection: the ORIGINAL task context must survive trimming.
+/// Message 0 is either the user's initial goal or the compaction summary —
+/// when trimming dropped it and it is small, prepend it so the model always
+/// knows what it is working on. It is a valid request start (plain user
+/// turn), so message-format validity is preserved.
+fn prepend_goal(kept: &[Message], all: &[Message], budget: usize) -> Vec<Message> {
+    let Some(first) = all.first() else {
+        return kept.to_vec();
+    };
+    if kept.first().map(|m| m.id.as_str()) == Some(first.id.as_str()) {
+        return kept.to_vec();
+    }
+    if !is_valid_start(first) {
+        return kept.to_vec();
+    }
+    // Only protect small goal messages (≤2% of budget); big ones would defeat
+    // the purpose of trimming.
+    if message_tokens(first) > (budget / 50).max(200) {
+        return kept.to_vec();
+    }
+    let mut out = Vec::with_capacity(kept.len() + 1);
+    out.push(first.clone());
+    out.extend_from_slice(kept);
+    out
 }
 
 /// Caps oversized tool_result contents (oldest messages first, all at once)
@@ -665,6 +708,19 @@ async fn stream_step(
     // Context diagnostics (P1): one honest snapshot per step so the UI can
     // show WHY history gets trimmed or compacted. Payload keeps `session`.
     let history_tokens: usize = fit.iter().map(message_tokens).sum();
+    // Exact-tokenizer tier: Anthropic's count_tokens endpoint gives the real
+    // input size for the trimmed request; every other provider (and any
+    // failure) falls back to the class-aware estimator.
+    let (request_total, exact) = if cfg.kind.is_anthropic() {
+        match crate::providers::anthropic::count_request(&cfg, &model, &system, &fit, &defs).await
+        {
+            Some(n) => (n, true),
+            None => (budget.request_estimate(history_tokens), false),
+        }
+    } else {
+        (budget.request_estimate(history_tokens), false)
+    };
+
     let mut diag = base.clone();
     if let Some(obj) = diag.as_object_mut() {
         obj.insert("system_tokens".into(), json!(budget.system_tokens));
@@ -674,20 +730,20 @@ async fn stream_step(
         obj.insert("output_reserve".into(), json!(budget.output_reserve));
         obj.insert(
             "pct".into(),
-            json!(((budget.request_estimate(history_tokens) as f64
-                / budget.limit as f64)
+            json!(((request_total as f64 / budget.limit as f64)
                 * 100.0)
                 .round()
                 .clamp(0.0, 100.0) as u64),
         );
         obj.insert("dropped".into(), json!(dropped));
+        obj.insert("exact".into(), json!(exact));
     }
     emit(app, "agent://context-diagnostics", diag);
 
     // Final request budget guard (P0): never send a request we know exceeds
     // the window — fail loudly with an actionable message instead of letting
     // the provider reject it after the user waited.
-    if !fits || !budget.request_fits(history_tokens) {
+    if !fits || request_total + budget.output_reserve > budget.limit {
         return StreamOutcome {
             text: String::new(),
             usage: None,
@@ -695,8 +751,9 @@ async fn stream_step(
             signature: String::new(),
             tool_calls: Vec::new(),
             error: Some(format!(
-                "Context window exceeded even after trimming (need ~{} tokens, limit {}, output reserve {}). Start a new chat, run /compact, or lower the output limit in Settings.",
-                budget.request_estimate(history_tokens),
+                "Context window exceeded even after trimming (need ~{} tokens{}, limit {}, output reserve {}). Start a new chat, run /compact, or lower the output limit in Settings.",
+                request_total,
+                if exact { " exact" } else { " estimated" },
                 budget.limit,
                 budget.output_reserve
             )),
@@ -2305,5 +2362,106 @@ pub async fn run_turn(
             return;
         }
         // loop continues: provider sees tool results and decides next step
+    }
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+    use crate::models::Block;
+
+    fn user_text(id: &str, text: &str) -> Message {
+        let mut m = Message::new(Role::User, vec![Block::text(text)]);
+        m.id = id.into();
+        m
+    }
+
+    fn tool_result(id: &str, tool_use_id: &str, content: &str) -> Message {
+        let mut m = Message::new(
+            Role::User,
+            vec![Block::ToolResult {
+                tool_use_id: tool_use_id.into(),
+                content: content.into(),
+                is_error: false,
+            }],
+        );
+        m.id = id.into();
+        m
+    }
+
+    #[test]
+    fn giant_paste_is_clamped() {
+        let paste = "x".repeat(200_000);
+        let messages = vec![user_text("u1", "task"), user_text("u2", &paste)];
+        let (fit, fits) = fit_history(&messages, 8_000);
+        assert!(fits, "clamping should make a giant paste fit");
+        for m in &fit {
+            for b in &m.blocks {
+                if let Block::Text { text } = b {
+                    assert!(
+                        text.chars().count() <= 45_000,
+                        "text block still {} chars",
+                        text.chars().count()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tool_results_shrink_before_turns_are_dropped() {
+        let big = "y".repeat(120_000);
+        let messages = vec![
+            user_text("u1", "goal"),
+            user_tool_result("r1", "t1", &big),
+            user_text("u2", "follow-up question"),
+        ];
+        let (fit, fits) = fit_history(&messages, 6_000);
+        assert!(fits);
+        // Priority: the turn stays, the payload shrinks.
+        assert!(fit.iter().any(|m| m.id == "u2"), "newest turn must survive");
+        assert!(
+            fit.iter().any(|m| m.id == "u1" || m.id == "r1"),
+            "shrinking (not dropping) should preserve the older turn"
+        );
+        let has_marker = fit.iter().any(|m| {
+            m.blocks.iter().any(|b| match b {
+                Block::ToolResult { content, .. } => content.contains("chars omitted"),
+                _ => false,
+            })
+        });
+        assert!(has_marker, "tool result must carry the truncation marker");
+    }
+
+    #[test]
+    fn original_goal_survives_trim() {
+        let messages = vec![
+            user_text("u1", "Build the payment module with retries"),
+            user_tool_result("r1", "t1", "z".repeat(50_000).as_str()),
+            user_text("u2", "continue"),
+            user_tool_result("r2", "t2", "z".repeat(50_000).as_str()),
+            user_text("u3", "keep going"),
+        ];
+        let (fit, fits) = fit_history(&messages, 4_000);
+        assert!(fits);
+        assert_eq!(
+            fit.first().map(|m| m.id.as_str()),
+            Some("u1"),
+            "the original task message must be preserved by priority selection"
+        );
+    }
+
+    #[test]
+    fn trimming_always_starts_on_a_valid_turn() {
+        let messages = vec![
+            user_text("u1", "goal"),
+            user_tool_result("r1", "t1", "a"),
+            user_text("u2", "q2"),
+            user_tool_result("r2", "t2", "b"),
+            user_text("u3", "q3"),
+        ];
+        let (fit, _) = fit_history(&messages, 60);
+        assert!(!fit.is_empty());
+        assert!(is_valid_start(&fit[0]), "request must start on a user turn");
     }
 }

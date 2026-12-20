@@ -117,3 +117,137 @@ impl Budget {
         self.request_estimate(history_tokens) + self.output_reserve <= self.limit
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{Block, Message, Role};
+    use serde_json::json;
+
+    fn msg(role: Role, blocks: Vec<Block>) -> Message {
+        Message::new(role, blocks)
+    }
+
+    // ---- Estimator: class-aware behavior ----
+
+    #[test]
+    fn cjk_counts_one_token_per_char() {
+        // 10 CJK ideographs → 10 tokens (± rounding), not len/4.
+        let s = "你好世界这是一个测试用例"; // 12 chars
+        let est = estimate_tokens(s);
+        assert!((8..=14).contains(&est), "CJK est {est} for {} chars", s.chars().count());
+    }
+
+    #[test]
+    fn ascii_prose_is_about_len_over_four() {
+        let s = "the quick brown fox jumps over the lazy dog again and again"; // 60 chars
+        let est = estimate_tokens(s);
+        assert!((10..=22).contains(&est), "prose est {est}");
+    }
+
+    #[test]
+    fn json_is_denser_than_prose_per_char() {
+        let json = r#"{"name":"context","tokens":123,"list":[1,2,3],"ok":true}"#;
+        let prose = "this sentence has the same twenty something characters as above ok";
+        let per_char_json = estimate_tokens(json) as f64 / json.chars().count() as f64;
+        let per_char_prose = estimate_tokens(prose) as f64 / prose.chars().count() as f64;
+        assert!(
+            per_char_json > per_char_prose,
+            "JSON {per_char_json:.2} tok/char should exceed prose {per_char_prose:.2}"
+        );
+    }
+
+    #[test]
+    fn vietnamese_is_in_a_sane_range() {
+        // Vietnamese diacritics are Latin-extended — roughly 2-3 chars/token.
+        let s = "Tiếng Việt là ngôn ngữ chính của ứng dụng BytwCode này";
+        let est = estimate_tokens(s);
+        let chars = s.chars().count();
+        assert!(
+            est * 2 <= chars && est * 5 >= chars,
+            "vietnamese est {est} for {chars} chars is out of range"
+        );
+    }
+
+    #[test]
+    fn estimator_never_returns_zero() {
+        assert_eq!(estimate_tokens(""), 1);
+        assert_eq!(estimate_tokens(" "), 1);
+    }
+
+    // ---- Budget: reserve cap + insufficient-budget state ----
+
+    #[test]
+    fn reserve_is_capped_at_half_the_window() {
+        // 8k window must not be starved by a 16k output reserve.
+        let b = budget(8_000, 0, 0, "sys", &[]);
+        assert!(b.output_reserve <= 4_000, "reserve {}", b.output_reserve);
+        assert!(b.history.is_some());
+    }
+
+    #[test]
+    fn tiny_window_reports_insufficient_budget() {
+        // 1.2k window cannot fit even the fixed parts.
+        let b = budget(1_200, 0, 0, "system prompt here", &[]);
+        assert!(b.history.is_none(), "expected None, got {:?}", b.history);
+    }
+
+    #[test]
+    fn tool_schemas_consume_budget() {
+        let defs = vec![ToolDef {
+            name: "bash".into(),
+            description: "Run a shell command and return its output for the agent to read".into(),
+            parameters: json!({"type": "object", "properties": {"command": {"type": "string"}}}),
+        }];
+        let with = budget(100_000, 0, 0, "system", &defs);
+        let without = budget(100_000, 0, 0, "system", &[]);
+        assert!(
+            with.tool_tokens > without.tool_tokens + 20,
+            "schemas must count: {} vs {}",
+            with.tool_tokens,
+            without.tool_tokens
+        );
+        assert!(with.history < without.history);
+    }
+
+    #[test]
+    fn thinking_budget_shares_the_output_reserve() {
+        let b = budget(100_000, 0, 8_000, "s", &[]);
+        assert!(b.output_reserve >= 8_000);
+    }
+
+    #[test]
+    fn compact_threshold_is_80_percent_of_history() {
+        let b = budget(100_000, 0, 0, "s", &[]);
+        let h = b.history.unwrap();
+        assert_eq!(b.compact_threshold(), ((h as f64) * 0.8) as u64);
+    }
+
+    #[test]
+    fn request_fits_respects_output_reserve() {
+        let b = budget(10_000, 4_000, 0, "s", &[]);
+        assert!(b.request_fits(b.history.unwrap_or(0) / 2));
+        // A history that eats into the reserve must not fit.
+        let h = b.history.unwrap_or(0);
+        assert!(!b.request_fits(h + 2_000));
+    }
+
+    // ---- Tool schema tokens ----
+
+    #[test]
+    fn schema_tokens_scale_with_tools() {
+        let one = vec![ToolDef {
+            name: "read".into(),
+            description: "Read a file".into(),
+            parameters: json!({"type": "object"}),
+        }];
+        let many: Vec<ToolDef> = (0..50)
+            .map(|i| ToolDef {
+                name: format!("tool_{i}"),
+                description: "A tool description long enough to matter for the budget".into(),
+                parameters: json!({"type": "object", "properties": {"x": {"type": "string"}}}),
+            })
+            .collect();
+        assert!(tool_schema_tokens(&many) > tool_schema_tokens(&one) * 10);
+    }
+}

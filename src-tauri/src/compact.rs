@@ -101,9 +101,13 @@ pub async fn summarize(
     // Cap the summarizer input: 80k chars ≈ 20k tokens would itself blow
     // small-context models. 24k chars ≈ ~6k tokens + 4k output fits 16k+.
     let transcript = shorten_middle(transcript, 24_000);
-    let system = "You compress coding-agent conversation history. Produce a dense, faithful summary that preserves: the user's goals and constraints, decisions made, files created or edited with exact paths and what changed, commands run and their outcomes, unresolved errors, and the current state / next steps. Use short bullet sections. Do not invent details that are not in the transcript.";
+    // Structured memory: a FIXED section schema instead of free-form prose.
+    // Each section maps to a distinct retrieval need later — the model can
+    // find "what changed", "what broke" and "what is next" without re-reading
+    // the whole summary.
+    let system = "You compress coding-agent conversation history into a structured memory block. Be dense and faithful; never invent details. Use EXACTLY these section headers (omit a section only when truly empty):\n\n## Task & Goals\n- the user's objectives and constraints, verbatim key wording\n\n## Decisions\n- choices made and their why\n\n## Files Changed\n- exact path — what changed (one bullet per file)\n\n## Commands & Results\n- command — outcome (build/test errors verbatim if unresolved)\n\n## Errors / Unresolved\n- open problems with their last known state\n\n## Next Steps\n- concrete remaining work, in order\n\n## Key Facts\n- names, paths, versions, conventions needed later";
     let prompt = format!(
-        "Summarize the earlier conversation segment below so work can continue without the full transcript. Capture everything needed to pick up where it left off.\n\n<transcript>\n{transcript}\n</transcript>"
+        "Summarize the earlier conversation segment below so work can continue without the full transcript. Follow the section schema from your instructions exactly.\n\n<transcript>\n{transcript}\n</transcript>"
     );
 
     let msgs = vec![Message::new(Role::User, vec![Block::text(prompt)])];
@@ -186,4 +190,68 @@ pub async fn compact_history(
     new_messages.extend(session.messages[cut..].iter().cloned());
     session.messages = new_messages;
     Ok(CompactOutcome { summary_user, ack, cut })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::Block;
+
+    fn user_text(id: &str, text: &str) -> Message {
+        let mut m = Message::new(Role::User, vec![Block::text(text)]);
+        m.id = id.into();
+        m
+    }
+
+    fn user_tool_result(id: &str, tool_use_id: &str) -> Message {
+        let mut m = Message::new(
+            Role::User,
+            vec![Block::ToolResult {
+                tool_use_id: tool_use_id.into(),
+                content: "ok".into(),
+                is_error: false,
+            }],
+        );
+        m.id = id.into();
+        m
+    }
+
+    fn assistant_tool_use(id: &str, tool_use_id: &str) -> Message {
+        let mut m = Message::new(
+            Role::Assistant,
+            vec![Block::ToolUse {
+                id: tool_use_id.into(),
+                name: "read".into(),
+                input: serde_json::json!({"path": "a.rs"}),
+            }],
+        );
+        m.id = id.into();
+        m
+    }
+
+    #[test]
+    fn pick_cut_never_splits_a_tool_pair() {
+        // turn1: user -> assistant(tool_use) -> user(tool_result)
+        // turn2: user -> assistant(text)
+        // turn3: user(text)
+        let messages = vec![
+            user_text("u1", "goal"),
+            assistant_tool_use("a1", "t1"),
+            user_tool_result("r1", "t1"),
+            user_text("u2", "second turn"),
+            Message::new(Role::Assistant, vec![Block::text("done")]),
+            user_text("u3", "third turn"),
+        ];
+        let cut = pick_cut(&messages, 1);
+        assert_eq!(cut, 3, "cut must land on the second turn's user message");
+        assert!(is_clean_start(&messages[cut]));
+        // No orphaned tool_result at the boundary.
+        assert!(!matches!(&messages[cut].blocks[0], Block::ToolResult { .. }));
+    }
+
+    #[test]
+    fn pick_cut_returns_zero_when_nothing_to_cut() {
+        let messages = vec![user_text("u1", "only turn")];
+        assert_eq!(pick_cut(&messages, 1), 0);
+    }
 }

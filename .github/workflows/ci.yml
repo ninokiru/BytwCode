@@ -17,6 +17,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Encoding check (no BOM / invalid UTF-8)
+        run: npm run check:bom
+      - name: Secret scan (tracked files)
+        run: npm run check:secrets
 
   rust-linux:
     name: Rust (clippy, Linux)
@@ -35,6 +39,9 @@ jobs:
           workspaces: src-tauri
       - name: Clippy
         run: cargo clippy --all-targets --keep-going
+        working-directory: src-tauri
+      - name: Unit tests (context engine)
+        run: cargo test
         working-directory: src-tauri
 
   rust:

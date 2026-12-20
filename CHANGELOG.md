@@ -26,6 +26,21 @@ All notable changes to **BytwCode** — latest first.
 
 ### [Add]
 
+- **Exact tokenizer tier** — Anthropic requests are measured with the real
+  `count_tokens` endpoint (silent fallback to the estimator elsewhere); the
+  final guard and the diagnostics bar use the exact number when available.
+- **Priority-based history selection** — bulky tool results shrink BEFORE
+  turns are dropped (logs are noise, decisions are not); the original task
+  message / compaction summary is protected from trimming.
+- **Structured compaction memory** — summaries follow a fixed section schema
+  (Task & Goals / Decisions / Files Changed / Commands & Results / Errors /
+  Next Steps / Key Facts) instead of free-form prose.
+- **Context engine test suite** — unit tests for the estimator (CJK /
+  Vietnamese / JSON density), budget math (reserve cap, insufficient state),
+  turn-integrity of compaction cuts, paste clamping and tool-result
+  shrinking; `cargo test` now runs in CI on Linux too.
+- **Extra CI checks** — BOM/invalid-UTF-8 scan and a tracked-files secret
+  scan (AGENTS.md rules 3 & 10 enforced automatically).
 - **Context diagnostics** — a slim bar above the conversation shows real
   per-step context usage (system prompt / tool schemas / conversation
   segments, % of the model's window, how many messages were trimmed) so it is

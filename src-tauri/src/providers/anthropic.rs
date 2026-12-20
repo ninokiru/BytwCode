@@ -1,5 +1,5 @@
 use super::{http_client, SseBuffer, StreamEvent};
-use crate::models::{Block, Message, ProviderConfig};
+use crate::models::{Block, Message, ProviderConfig, Role};
 use crate::tools::{truncate_chars, ToolDef};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -367,4 +367,76 @@ pub async fn stream(
     }
     tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Exact request token count via the `/v1/messages/count_tokens` endpoint —
+/// the "Exact" tier of the token-counting stack. Returns `None` on any
+/// failure (no key, network error, endpoint unavailable): the caller silently
+/// falls back to the class-aware estimator, so this can never break a turn.
+pub async fn count_request(
+    cfg: &ProviderConfig,
+    model: &str,
+    system: &str,
+    messages: &[Message],
+    tools: &[ToolDef],
+) -> Option<usize> {
+    if cfg.api_key.trim().is_empty() {
+        return None;
+    }
+    let base = if cfg.base_url.trim().is_empty() {
+        "https://api.anthropic.com"
+    } else {
+        cfg.base_url.trim().trim_end_matches('/')
+    };
+    let tool_defs: Vec<Value> = tools
+        .iter()
+        .map(|t| {
+            json!({
+                "name": t.name,
+                "description": t.description,
+                "input_schema": t.parameters,
+            })
+        })
+        .collect();
+    let msgs: Vec<Value> = messages
+        .iter()
+        .filter_map(|m| {
+            let role = match m.role {
+                Role::User => "user",
+                Role::Assistant => "assistant",
+            };
+            let blocks: Vec<Value> = m
+                .blocks
+                .iter()
+                .filter_map(|b| block_to_json(b, false))
+                .collect();
+            if blocks.is_empty() {
+                return None;
+            }
+            Some(json!({ "role": role, "content": blocks }))
+        })
+        .collect();
+    let body = json!({
+        "model": model,
+        "system": system,
+        "messages": msgs,
+        "tools": tool_defs,
+    });
+    let client = http_client().ok()?;
+    let resp = client
+        .post(format!("{base}/v1/messages/count_tokens"))
+        .header("x-api-key", &cfg.api_key)
+        .header("anthropic-version", "2023-06-01")
+        .header("content-type", "application/json")
+        .json(&body)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let v: Value = resp.json().await.ok()?;
+    v.get("input_tokens")
+        .and_then(|t| t.as_u64())
+        .map(|t| t as usize)
 }
