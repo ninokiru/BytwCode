@@ -379,6 +379,7 @@ pub async fn count_request(
     system: &str,
     messages: &[Message],
     tools: &[ToolDef],
+    include_thinking: bool,
 ) -> Option<usize> {
     if cfg.api_key.trim().is_empty() {
         return None;
@@ -405,10 +406,13 @@ pub async fn count_request(
                 Role::User => "user",
                 Role::Assistant => "assistant",
             };
+            // Match the real request: with extended thinking on, the API
+            // requires thinking blocks to be echoed back (signature included)
+            // — omitting them under-counts the exact token total.
             let blocks: Vec<Value> = m
                 .blocks
                 .iter()
-                .filter_map(|b| block_to_json(b, false))
+                .filter_map(|b| block_to_json(b, include_thinking))
                 .collect();
             if blocks.is_empty() {
                 return None;

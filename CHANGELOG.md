@@ -39,6 +39,13 @@ All notable changes to **BytwCode** — latest first.
   Vietnamese / JSON density), budget math (reserve cap, insufficient state),
   turn-integrity of compaction cuts, paste clamping and tool-result
   shrinking; `cargo test` now runs in CI on Linux too.
+- **Context engine review fixes** — compaction now compares history tokens
+  against the history budget (not the whole request, which compacted too
+  early when system+tools were large); the exact tokenizer mirrors the real
+  request (thinking blocks echoed when extended thinking is on); prepending
+  the protected goal re-checks the budget instead of assuming it fits; repo
+  map mtime uses millis (same-second edits no longer missed) and reindex
+  failures are logged instead of swallowed.
 - **Extra CI checks** — BOM/invalid-UTF-8 scan and a tracked-files secret
   scan (AGENTS.md rules 3 & 10 enforced automatically).
 - **Context diagnostics** — a slim bar above the conversation shows real

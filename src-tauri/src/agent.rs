@@ -568,7 +568,9 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     let shrunk = compact_tool_results(kept_full, budget);
     let shrunk_total: usize = shrunk.iter().map(message_tokens).sum();
     if shrunk_total <= budget {
-        return (prepend_goal(&shrunk, &messages, budget), true);
+        let out = prepend_goal(&shrunk, &messages, budget);
+        let fits = out.iter().map(message_tokens).sum::<usize>() <= budget;
+        return (out, fits);
     }
 
     // Pass 2: drop oldest turns until the tail fits.
@@ -584,7 +586,9 @@ fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     let kept = &messages[chosen..];
     let total: usize = costs[chosen..].iter().sum();
     if total <= budget {
-        return (prepend_goal(kept, &messages, budget), true);
+        let out = prepend_goal(kept, &messages, budget);
+        let fits = out.iter().map(message_tokens).sum::<usize>() <= budget;
+        return (out, fits);
     }
     let final_shrunk = compact_tool_results(kept, budget);
     let fits = final_shrunk.iter().map(message_tokens).sum::<usize>() <= budget;
@@ -616,6 +620,7 @@ fn prepend_goal(kept: &[Message], all: &[Message], budget: usize) -> Vec<Message
     out.extend_from_slice(kept);
     out
 }
+
 
 /// Caps oversized tool_result contents (oldest messages first, all at once)
 /// until the estimated size fits. Keeps head + tail of each payload.
@@ -711,8 +716,19 @@ async fn stream_step(
     // Exact-tokenizer tier: Anthropic's count_tokens endpoint gives the real
     // input size for the trimmed request; every other provider (and any
     // failure) falls back to the class-aware estimator.
+    // The request echoes thinking blocks back only when extended thinking is
+    // actually enabled for this call — mirror that in the exact count.
+    let thinking_on = thinking_budget > 0 && cfg.capabilities.reasoning;
     let (request_total, exact) = if cfg.kind.is_anthropic() {
-        match crate::providers::anthropic::count_request(&cfg, &model, &system, &fit, &defs).await
+        match crate::providers::anthropic::count_request(
+            &cfg,
+            &model,
+            &system,
+            &fit,
+            &defs,
+            thinking_on,
+        )
+        .await
         {
             Some(n) => (n, true),
             None => (budget.request_estimate(history_tokens), false),
@@ -1716,9 +1732,10 @@ pub async fn run_turn(
                 &system,
                 &defs,
             );
-            let est = budget.request_estimate(
-                session.messages.iter().map(|m| message_tokens(m)).sum(),
-            ) as u64;
+            // Like-for-like: HISTORY tokens vs the HISTORY budget's 80%.
+            // (Comparing the whole request against the history threshold
+            // compacted far too early when system+tools were large.)
+            let est = session.messages.iter().map(|m| message_tokens(m)).sum::<usize>() as u64;
             let threshold = budget.compact_threshold();
             if est > threshold {
                 // keep the last 2 full turns, not 4 raw messages.

@@ -86,7 +86,9 @@ fn mtime_secs(p: &Path) -> u64 {
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
+        // Millis, not secs: a file edited twice within the same second must
+        // still trigger a re-parse (P2 fix — avoids a stale repo map).
+        .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }
 
@@ -432,8 +434,12 @@ function main() {}
 pub fn repo_map(app: &AppHandle, cwd: &str, max_chars: usize) -> Option<String> {
     // Always refresh: reindex() is already incremental (mtime check per file,
     // deleted files dropped) so this keeps the map from going stale after the
-    // user or the agent edits files, without a full re-parse.
-    let _ = reindex(app, cwd);
+    // user or the agent edits files, without a full re-parse. A failure is
+    // logged (stderr → diagnostics) and we fall back to the cached index
+    // rather than pretending nothing happened.
+    if let Err(e) = reindex(app, cwd) {
+        eprintln!("[repo_map] incremental reindex failed, using cached index: {e}");
+    }
     let idx = load(app, cwd);
     if idx.files.is_empty() {
         return None;
