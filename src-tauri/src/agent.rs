@@ -119,6 +119,7 @@ struct BusyGuard {
 impl Drop for BusyGuard {
     fn drop(&mut self) {
         self.state.busy_sessions.lock().unwrap().remove(&self.sid);
+        self.state.tool_repeats.lock().unwrap().remove(&self.sid);
     }
 }
 
@@ -733,6 +734,9 @@ async fn exec_tool(
     if tname == "todo_write" {
         return write_todos(ctx, tinput).await;
     }
+    if tname == "ask_user" {
+        return ask_user(ctx, tinput).await;
+    }
     if tname == "task" {
         return run_task(ctx, tid, tinput).await;
     }
@@ -852,13 +856,123 @@ async fn exec_tool(
             ));
         }
     }
-    tools::execute(
+    // Repeat guard: the model re-issuing the identical call is usually a
+    // stuck loop — remind it to change approach (advisory, not blocking).
+    let repeats = {
+        let mut turns = ctx.state.tool_repeats.lock().unwrap();
+        let calls = turns.entry(ctx.sid.clone()).or_default();
+        let n = calls
+            .entry(format!("{tname}::{}", canonical_input(tinput)))
+            .or_insert(0);
+        *n += 1;
+        *n
+    };
+    let out = tools::execute(
         tname,
         tinput,
         &ctx.cwd,
         !ctx.settings.allow_outside_workspace,
     )
-    .await
+    .await;
+    if repeats >= 3 {
+        let note = format!(
+            "[repeat guard] This exact tool call has already run {repeats} times in this turn. If you are stuck, change approach or finish with an answer.\n\n"
+        );
+        return match out {
+            Ok(s) => Ok(format!("{note}{s}")),
+            Err(e) => Err(format!("{note}{e}")),
+        };
+    }
+    out
+}
+
+/// Stable string for a tool input so identical calls compare equal even when
+/// JSON keys arrive in a different order.
+fn canonical_input(v: &Value) -> String {
+    match v {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let inner: Vec<String> = keys
+                .into_iter()
+                .map(|k| format!("{}={}", k, canonical_input(&map[k])))
+                .collect();
+            format!("{{{}}}", inner.join(","))
+        }
+        Value::Array(a) => {
+            let inner: Vec<String> = a.iter().map(canonical_input).collect();
+            format!("[{}]", inner.join(","))
+        }
+        other => other.to_string(),
+    }
+}
+
+/// `ask_user` pauses the run until the human answers in the UI; the answer
+/// comes back as the tool result so the model can act on it directly.
+async fn ask_user(ctx: &ExecCtx, input: &Value) -> Result<String, String> {
+    let question = input
+        .get("question")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if question.is_empty() {
+        return Err("missing parameter: question".to_string());
+    }
+    let choices: Vec<String> = input
+        .get("choices")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|c| c.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let qid = uuid::Uuid::new_v4().to_string();
+    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+    ctx.state
+        .pending_questions
+        .lock()
+        .unwrap()
+        .insert(qid.clone(), tx);
+    emit(
+        &ctx.app,
+        "agent://question",
+        json!({ "id": qid, "session": ctx.sid, "question": question, "choices": choices }),
+    );
+    let answer = tokio::select! {
+        a = rx => a.unwrap_or_default(),
+        _ = tokio::time::sleep(Duration::from_secs(3600)) => String::new(),
+    };
+    if answer.trim().is_empty() {
+        Err("The user did not answer the question.".to_string())
+    } else {
+        Ok(format!("The user answered: {}", answer.trim()))
+    }
+}
+
+/// Emits the per-turn workspace summary (changed files from git) so the UI
+/// can show what this turn delivered. Silent when cwd is not a git repo.
+async fn emit_deliverables(app: &AppHandle, sid: &str, cwd: &str) {
+    if !crate::git::is_repo(cwd) {
+        return;
+    }
+    let cwd2 = cwd.to_string();
+    let out = tauri::async_runtime::spawn_blocking(move || crate::git::status(&cwd2)).await;
+    let Ok(Ok(text)) = out else {
+        return;
+    };
+    let files: Vec<Value> = text
+        .lines()
+        .filter_map(|l| {
+            let l = l.trim_end();
+            if l.starts_with("##") || l.trim().is_empty() {
+                return None;
+            }
+            let cut = l.char_indices().nth(3).map(|(i, _)| i).unwrap_or(0);
+            let (st, path) = l.split_at(cut);
+            Some(json!({ "path": path.trim(), "status": st.trim().to_string() }))
+        })
+        .collect();
+    if !files.is_empty() {
+        emit(app, "agent://deliverables", json!({ "session": sid, "files": files }));
+    }
 }
 
 /// `todo_write` is session state, not a filesystem action: persist the list on
@@ -1270,6 +1384,7 @@ pub async fn run_turn(
                 "Turn stopped after {max_steps} model steps (Settings → max steps). Continue with a follow-up message if more work is needed."
             );
             emit(&app, "agent://error", json!({ "session": sid, "message": msg }));
+            emit_deliverables(&app, &sid, &cwd).await;
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
             return;
         }
@@ -1488,6 +1603,7 @@ pub async fn run_turn(
             if try_release_if_idle(&app, &state, &sid, session.messages.len()) {
                 continue;
             }
+            emit_deliverables(&app, &sid, &cwd).await;
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
             return;
         }
@@ -1507,6 +1623,7 @@ pub async fn run_turn(
             if try_release_if_idle(&app, &state, &sid, session.messages.len()) {
                 continue;
             }
+            emit_deliverables(&app, &sid, &cwd).await;
             emit(&app, "agent://status", json!({ "session": sid, "state": "idle" }));
             return;
         }

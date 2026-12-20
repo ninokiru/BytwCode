@@ -183,6 +183,18 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
+            name: "ask_user".into(),
+            description: "Pause and ask the human a question when you need information or a decision you cannot resolve yourself. The run waits for their answer, which comes back as the tool result. Use sparingly: only for questions that genuinely block progress — everything else, decide yourself and state your assumption.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "question": { "type": "string", "description": "The question to ask, phrased so a short answer is enough" },
+                    "choices": { "type": "array", "items": { "type": "string" }, "description": "Optional short answer options to show as quick-reply buttons" }
+                },
+                "required": ["question"]
+            }),
+        },
+        ToolDef {
             name: "task".into(),
             description: "Delegate a self-contained piece of work to a subagent that runs with its own fresh context and a restricted tool set, then returns a final report. Use it for broad exploration, research, or multi-file investigation whose intermediate output would flood this conversation. The subagent cannot see this conversation, so put every needed detail, file path and question into `prompt`. Launch several `task` calls in the same message when the work is independent — they run in parallel. `explore` is read-only (read/glob/grep) and fast; `general` can also edit files and run commands, but only for tools the user already granted this session.".into(),
             parameters: json!({
@@ -261,6 +273,9 @@ pub async fn execute(name: &str, input: &Value, cwd: &str, restrict: bool) -> Re
         "edit" => fs::edit_file(input, cwd, restrict).await,
         "multi_edit" => fs::multi_edit(input, cwd, restrict).await,
         "bash" => bash::run_command(input, cwd).await,
+        // Handled by the agent loop (pauses for a human answer) before this
+        // dispatcher is ever reached.
+        "ask_user" => Err("ask_user is handled by the agent loop".to_string()),
         "glob" => fs::glob_files(input, cwd, restrict).await,
         "grep" => fs::grep_files(input, cwd, restrict).await,
         "list" => fs::list_dir(input, cwd, restrict).await,

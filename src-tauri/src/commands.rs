@@ -40,7 +40,14 @@ fn resolve_provider_model(
 
 #[tauri::command]
 pub async fn get_settings(app: AppHandle) -> Result<Settings, String> {
-    store::load_settings(&app)
+    let mut settings = store::load_settings(&app)?;
+    // Write-only credentials: the literal key never reaches the UI. The
+    // api_key_set flag tells it a key exists; saving an empty key keeps the
+    // stored one, a non-empty key replaces it.
+    for p in &mut settings.providers {
+        p.api_key.clear();
+    }
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -838,4 +845,25 @@ pub async fn resume_turn(
         agent::run_turn(app2, st, sid, cfg, model_name, agent_name, cancel, None).await;
     });
     Ok(session)
+}
+
+/// The human answered an `ask_user` question in the UI; resolve the waiting
+/// tool call with the answer text.
+#[tauri::command]
+pub async fn respond_question(state: S<'_>, id: String, answer: String) -> Result<(), String> {
+    let tx = state.pending_questions.lock().unwrap().remove(&id);
+    if let Some(tx) = tx {
+        let _ = tx.send(answer);
+    }
+    Ok(())
+}
+
+/// Which of the given environment variable names hold a non-empty value —
+/// used by Settings to hint at detected provider credentials.
+#[tauri::command]
+pub async fn check_env_credentials(names: Vec<String>) -> Result<Vec<bool>, String> {
+    Ok(names
+        .iter()
+        .map(|n| std::env::var(n).map(|v| !v.trim().is_empty()).unwrap_or(false))
+        .collect())
 }

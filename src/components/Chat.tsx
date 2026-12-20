@@ -651,6 +651,22 @@ export function Chat() {
         </div>
       </div>
 
+      {!busy && data.deliverables && data.deliverables.length > 0 && (
+        <div className="deliverables">
+          <div className="deliverables-head">
+            <Icon name="check" size={13} /> {t.deliverables}
+          </div>
+          <div className="deliverables-list">
+            {data.deliverables.map((f, i) => (
+              <span key={i} className="deliv-file" title={f.path}>
+                <Icon name="file" size={12} />
+                {f.path.replace(/^.*[\/]/, "")}
+                <em>{f.status}</em>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
       <Composer />
     </div>
   );

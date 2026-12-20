@@ -33,9 +33,11 @@ pub fn load_settings(app: &AppHandle) -> Result<Settings, String> {
     let mut migrated = false;
     for p in &mut settings.providers {
         let account = provider_account(&p.name);
+        p.api_key_set = !p.api_key.is_empty();
         if p.api_key.is_empty() {
             if let Some(key) = crate::secrets::get(&account) {
                 p.api_key = key;
+                p.api_key_set = true;
             }
         } else if crate::secrets::set(&account, &p.api_key) {
             p.api_key.clear();

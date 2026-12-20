@@ -250,6 +250,8 @@ export function SettingsModal() {
     })),
   );
   const [error, setError] = useState<string | null>(null);
+  const [modelPick, setModelPick] = useState<{ idx: number; options: string[]; picked: Set<string>; query: string } | null>(null);
+  const [envDetected, setEnvDetected] = useState<Record<string, boolean>>({});
   const [testState, setTestState] = useState<Record<string, string>>({});
   const [testingName, setTestingName] = useState<string | null>(null);
   const [fetchingIdx, setFetchingIdx] = useState<number | null>(null);
@@ -261,6 +263,34 @@ export function SettingsModal() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [closeSettings]);
+
+  useEffect(() => {
+    if (!settings) return;
+    const ENV: Record<string, string[]> = {
+      anthropic: ["ANTHROPIC_API_KEY"],
+      openai: ["OPENAI_API_KEY"],
+      deepseek: ["DEEPSEEK_API_KEY"],
+      qwen: ["DASHSCOPE_API_KEY", "QWEN_API_KEY"],
+      glm: ["ZHIPUAI_API_KEY"],
+      gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+      kimi: ["MOONSHOT_API_KEY"],
+      openrouter: ["OPENROUTER_API_KEY"],
+      groq: ["GROQ_API_KEY"],
+      together: ["TOGETHER_API_KEY"],
+      ollama: [],
+      lmstudio: [],
+    };
+    const names = [...new Set(settings.providers.flatMap((p) => ENV[p.kind] ?? []))];
+    if (names.length === 0) return;
+    invoke<boolean[]>("check_env_credentials", { names })
+      .then((res) => {
+        const map: Record<string, boolean> = {};
+        names.forEach((n, i) => (map[n] = !!res[i]));
+        setEnvDetected(map);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings?.providers.length]);
 
   if (!settings) return null;
 
@@ -314,8 +344,9 @@ export function SettingsModal() {
       if (ids.length === 0) {
         setTestState((s) => ({ ...s, [name]: "No models returned by endpoint." }));
       } else {
-        setModelsRaw((prev) => prev.map((raw, j) => (j === idx ? ids.join(", ") : raw)));
-        setTestState((s) => ({ ...s, [name]: `Fetched ${ids.length} models.` }));
+        const current = new Set(p.models);
+        setModelPick({ idx, options: ids, picked: current, query: "" });
+        setTestState((s) => ({ ...s, [name]: `Fetched ${ids.length} models — pick the ones to add.` }));
       }
     } catch (e) {
       setTestState((s) => ({ ...s, [name]: String(e) }));
@@ -757,6 +788,31 @@ export function SettingsModal() {
                       </div>
                     )}
                     <div className="provider-hint">{PRESETS[p.kind].hint}</div>
+              {(() => {
+                const ENV: Record<string, string[]> = {
+                  anthropic: ["ANTHROPIC_API_KEY"],
+                  openai: ["OPENAI_API_KEY"],
+                  deepseek: ["DEEPSEEK_API_KEY"],
+                  qwen: ["DASHSCOPE_API_KEY", "QWEN_API_KEY"],
+                  glm: ["ZHIPUAI_API_KEY"],
+                  gemini: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+                  kimi: ["MOONSHOT_API_KEY"],
+                  openrouter: ["OPENROUTER_API_KEY"],
+                  groq: ["GROQ_API_KEY"],
+                  together: ["TOGETHER_API_KEY"],
+                  ollama: [],
+                  lmstudio: [],
+                };
+                const names = ENV[p.kind] ?? [];
+                const hit = names.find((n) => envDetected[n]);
+                if (hit) {
+                  return <div className="provider-hint env-ok">✓ {hit} detected in environment</div>;
+                }
+                if (names.length > 0 && !p.api_key && !p.api_key_set) {
+                  return <div className="provider-hint env-miss">No env var — enter an API key above</div>;
+                }
+                return null;
+              })()}
                   </div>
                 ))}
                 <button
@@ -1502,6 +1558,64 @@ export function SettingsModal() {
           </div>
         </div>
 
+        {modelPick && (
+          <div className="model-pick">
+            <div className="model-pick-head">
+              <span>{t.pickModels}</span>
+              <input
+                className="grow"
+                placeholder="Search…"
+                value={modelPick.query}
+                onChange={(e) => setModelPick((m) => (m ? { ...m, query: e.target.value } : m))}
+              />
+            </div>
+            <div className="model-pick-list">
+              {modelPick.options
+                .filter((o) => o.toLowerCase().includes(modelPick.query.toLowerCase()))
+                .slice(0, 200)
+                .map((o) => (
+                  <label key={o} className="model-pick-row">
+                    <input
+                      type="checkbox"
+                      checked={modelPick.picked.has(o)}
+                      onChange={(e) =>
+                        setModelPick((m) => {
+                          if (!m) return m;
+                          const picked = new Set(m.picked);
+                          if (e.target.checked) picked.add(o);
+                          else picked.delete(o);
+                          return { ...m, picked };
+                        })
+                      }
+                    />
+                    <span>{o}</span>
+                  </label>
+                ))}
+            </div>
+            <div className="modal-actions">
+              <button
+                className="primary"
+                onClick={() => {
+                  setModelPick((m) => {
+                    if (!m) return m;
+                    const merged = [...new Set([...m.picked])];
+                    setModelsRaw((prev) => prev.map((raw, j) => (j === m.idx ? merged.join(", ") : raw)));
+                    setDraft((d) => ({
+                      ...d,
+                      providers: d.providers.map((p, j) => (j === m.idx ? { ...p, models: merged } : p)),
+                    }));
+                    return null;
+                  });
+                }}
+              >
+                {t.save}
+              </button>
+              <button className="ghost" onClick={() => setModelPick(null)}>
+                {t.cancel}
+              </button>
+            </div>
+          </div>
+        )}
         {error && <div className="form-error">{error}</div>}
 
         <div className="modal-actions">

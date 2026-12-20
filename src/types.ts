@@ -100,7 +100,20 @@ export interface ProviderCapabilities {
   reasoning: boolean;
 }
 
+export interface QuestionRequest {
+  id: string;
+  session: string;
+  question: string;
+  choices: string[];
+}
+
+export interface DeliverableFile {
+  path: string;
+  status: string;
+}
+
 export interface ProviderConfig {
+  api_key_set?: boolean;
   name: string;
   kind: ProviderKind;
   base_url: string;

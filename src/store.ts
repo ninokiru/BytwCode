@@ -8,6 +8,8 @@ import { logDiagnostic } from "./utils/diagnostics";
 import type {
   AgentInfo,
   AgentStatus,
+  DeliverableFile,
+  QuestionRequest,
   ImageAttachment,
   Message,
   PermissionRequest,
@@ -123,8 +125,10 @@ interface Store {
   settings: Settings | null;
   sessions: SessionMeta[];
   activeId: string | null;
-  data: Record<string, SessionData>;
+  data: Record<string, SessionData & { deliverables?: DeliverableFile[] }>;
   permissionReq: PermissionRequest | null;
+  questionReq: QuestionRequest | null;
+  respondQuestion: (answer: string) => void;
   settingsOpen: boolean;
   usageOpen: boolean;
   sidebarOpen: boolean;
@@ -196,6 +200,7 @@ export const useStore = create<Store>()((set, get) => ({
   activeId: null,
   data: {},
   permissionReq: null,
+  questionReq: null,
   settingsOpen: false,
   usageOpen: false,
   sidebarOpen: detectSidebarOpen(),
@@ -685,6 +690,13 @@ export const useStore = create<Store>()((set, get) => ({
     } catch (e) {
       showError(String(e));
     }
+  },
+
+  respondQuestion: (answer) => {
+    const q = get().questionReq;
+    if (!q) return;
+    set({ questionReq: null });
+    invoke("respond_question", { id: q.id, answer }).catch((e) => showError(String(e)));
   },
 
   respondPermission: (approve, always, scoped) => {

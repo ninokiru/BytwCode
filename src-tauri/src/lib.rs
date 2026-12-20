@@ -33,6 +33,10 @@ pub struct AppState {
     /// session. Drained by the live turn loop before each model call so
     /// concurrent saves can never overwrite each other.
     pub pending_messages: Mutex<HashMap<String, Vec<models::Message>>>,
+    /// Open `ask_user` questions: id → oneshot sender for the human answer.
+    pub pending_questions: Mutex<HashMap<String, tokio::sync::oneshot::Sender<String>>>,
+    /// Per-session repeat guard counters: session → (tool+input signature) → count.
+    pub tool_repeats: Mutex<HashMap<String, HashMap<String, u32>>>,
 }
 
 impl AppState {
@@ -43,6 +47,8 @@ impl AppState {
             busy_sessions: Mutex::new(std::collections::HashSet::new()),
             file_locks: Mutex::new(HashMap::new()),
             pending_messages: Mutex::new(HashMap::new()),
+            pending_questions: Mutex::new(HashMap::new()),
+            tool_repeats: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -70,6 +76,8 @@ pub fn run() {
             commands::list_agents,
             commands::pick_folder,
             commands::pick_files,
+            commands::respond_question,
+            commands::check_env_credentials,
             commands::list_commands,
             commands::suggest_files,
             commands::read_workspace_file,

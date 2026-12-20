@@ -6,6 +6,7 @@ import { Chat } from "./components/Chat";
 import { PermissionModal } from "./components/PermissionModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { UsageModal } from "./components/UsageModal";
+import { QuestionModal } from "./components/QuestionModal";
 import { UpdateBanner } from "./components/UpdateUI";
 import { Palette } from "./components/Palette";
 import { DiffDrawer } from "./components/DiffDrawer";
@@ -19,6 +20,7 @@ export default function App() {
   const settingsOpen = useStore((s) => s.settingsOpen);
   const lastError = useStore((s) => s.lastError);
   const theme = useStore((s) => s.theme);
+  const questionReq = useStore((s) => s.questionReq);
   const fontScale = useStore((s) => s.fontScale);
   const reducedMotion = useStore((s) => s.reducedMotion);
   const usageOpen = useStore((s) => s.usageOpen);
@@ -144,6 +146,7 @@ export default function App() {
       {permissionReq && <PermissionModal />}
       {settingsOpen && <SettingsModal />}
       {usageOpen && <UsageModal />}
+      {questionReq && <QuestionModal />}
       {paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
       {lastError && (
         <div className="toast error" role="alert">

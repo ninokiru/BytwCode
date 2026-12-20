@@ -308,6 +308,10 @@ pub struct ProviderConfig {
     /// Never persisted in plaintext by `store` when the OS keyring is available.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub api_key: String,
+    /// True when a key exists (keyring or plaintext) — the literal key is
+    /// never returned to the UI (write-only credential, dsh-style).
+    #[serde(default)]
+    pub api_key_set: bool,
     #[serde(default)]
     pub models: Vec<String>,
     /// OpenAI-compatible only: "auto" (default heuristic by model name),
