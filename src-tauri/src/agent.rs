@@ -1490,14 +1490,7 @@ pub async fn run_turn(
                 + session.messages.iter().map(|m| message_tokens(m) as u64).sum::<u64>();
             let threshold = ((settings.context_limit.max(4000) as f64) * 0.8) as u64;
             if est > threshold {
-                match crate::compact::compact_history(
-                    &app,
-                    &mut session,
-                    &cfg,
-                    &model,
-                    4,
-                )
-                .await
+                match crate::compact::compact_history(&mut session, &cfg, &model, 4).await
                 {
                     Ok(outcome) => {
                         did_compact = true;

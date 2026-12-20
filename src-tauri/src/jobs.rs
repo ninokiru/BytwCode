@@ -73,8 +73,8 @@ pub fn spawn(
     let id = full_id[..8].to_string();
     let (child, output, state, exit_code) = spawn_child(command, cwd)?;
     let mut child = child;
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
     if stdout.is_none() || stderr.is_none() {
         return Err("failed to attach pipes".to_string());
     }
