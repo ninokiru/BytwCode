@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import type { ContextDiagnostics } from "./types";
 import {
   isPermissionGranted,
   requestPermission,
@@ -124,6 +125,8 @@ export interface SessionData {
   session: Session;
   status: AgentStatus;
   stream: StreamState | null;
+  /** Latest per-step context usage snapshot (see agent://context-diagnostics). */
+  contextDiag?: ContextDiagnostics | null;
 }
 
 interface Store {
@@ -510,6 +513,12 @@ export const useStore = create<Store>()((set, get) => ({
           ...d,
           session: { ...d.session, usage: e.payload.usage },
         }));
+      }),
+    );
+
+    nextListeners.push(
+      await listen<ContextDiagnostics>("agent://context-diagnostics", (e) => {
+        upd(e.payload.session, (d) => ({ ...d, contextDiag: e.payload }));
       }),
     );
 

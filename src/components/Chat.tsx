@@ -459,6 +459,11 @@ function SuggestionChips() {
   );
 }
 
+function fmtTokens(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  return String(n);
+}
+
 export function Chat() {
   const t = useT();
   const activeId = useStore((s) => s.activeId);
@@ -632,6 +637,50 @@ export function Chat() {
           <button type="button" className="primary" onClick={() => void resumeTurn()}>
             {t.resumeBtn}
           </button>
+        </div>
+      )}
+      {data.contextDiag && data.contextDiag.limit > 0 && (
+        <div
+          className="ctx-bar"
+          title={[
+            `${t.ctxSystem}: ${fmtTokens(data.contextDiag.system_tokens)}`,
+            `${t.ctxTools}: ${fmtTokens(data.contextDiag.tool_tokens)}`,
+            `${t.ctxHistory}: ${fmtTokens(data.contextDiag.history_tokens)}`,
+            `${t.ctxReserve}: ${fmtTokens(data.contextDiag.output_reserve)}`,
+            `${t.ctxLimit}: ${fmtTokens(data.contextDiag.limit)}`,
+            data.contextDiag.dropped > 0
+              ? `${t.ctxDropped}: ${data.contextDiag.dropped}`
+              : undefined,
+          ]
+            .filter(Boolean)
+            .join("\n")}
+        >
+          <span className="ctx-bar-label">{t.ctxLabel}</span>
+          <span className="ctx-bar-track">
+            <span
+              className="ctx-seg sys"
+              style={{
+                width: `${Math.min(100, (data.contextDiag.system_tokens / data.contextDiag.limit) * 100)}%`,
+              }}
+            />
+            <span
+              className="ctx-seg tools"
+              style={{
+                width: `${Math.min(100, (data.contextDiag.tool_tokens / data.contextDiag.limit) * 100)}%`,
+              }}
+            />
+            <span
+              className="ctx-seg hist"
+              style={{
+                width: `${Math.min(100, (data.contextDiag.history_tokens / data.contextDiag.limit) * 100)}%`,
+              }}
+            />
+          </span>
+          <span
+            className={`ctx-bar-pct${data.contextDiag.pct >= 80 ? " hot" : ""}`}
+          >
+            {data.contextDiag.pct}%
+          </span>
         </div>
       )}
       {data.session.todos && data.session.todos.length > 0 && (

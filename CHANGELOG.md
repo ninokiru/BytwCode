@@ -26,6 +26,11 @@ All notable changes to **BytwCode** — latest first.
 
 ### [Add]
 
+- **Context diagnostics** — a slim bar above the conversation shows real
+  per-step context usage (system prompt / tool schemas / conversation
+  segments, % of the model's window, how many messages were trimmed) so it is
+  visible WHY the agent trims or compacts.
+
 - **Unified context budget** (new `context.rs`): one token estimator for all
   stages (class-aware: code/JSON denser than prose, CJK 1 token/char,
   Vietnamese ~2.2 chars/token), tool/MCP schemas and output/thinking reserve

@@ -193,6 +193,20 @@ export interface Settings {
 
 export type AgentStatus = "idle" | "running" | "waiting_permission" | "error" | "cancelled";
 
+/** Per-step context usage snapshot (agent://context-diagnostics). */
+export interface ContextDiagnostics {
+  session: string;
+  system_tokens: number;
+  tool_tokens: number;
+  history_tokens: number;
+  limit: number;
+  output_reserve: number;
+  /** % of the window the whole request is estimated to use. */
+  pct: number;
+  /** Messages dropped by history trimming for this step. */
+  dropped: number;
+}
+
 export interface PermissionRequest {
   id: string;
   session: string;

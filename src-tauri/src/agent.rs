@@ -662,6 +662,48 @@ async fn stream_step(
         system
     };
 
+    // Context diagnostics (P1): one honest snapshot per step so the UI can
+    // show WHY history gets trimmed or compacted. Payload keeps `session`.
+    let history_tokens: usize = fit.iter().map(message_tokens).sum();
+    let mut diag = base.clone();
+    if let Some(obj) = diag.as_object_mut() {
+        obj.insert("system_tokens".into(), json!(budget.system_tokens));
+        obj.insert("tool_tokens".into(), json!(budget.tool_tokens));
+        obj.insert("history_tokens".into(), json!(history_tokens));
+        obj.insert("limit".into(), json!(budget.limit));
+        obj.insert("output_reserve".into(), json!(budget.output_reserve));
+        obj.insert(
+            "pct".into(),
+            json!(((budget.request_estimate(history_tokens) as f64
+                / budget.limit as f64)
+                * 100.0)
+                .round()
+                .clamp(0.0, 100.0) as u64),
+        );
+        obj.insert("dropped".into(), json!(dropped));
+    }
+    emit(app, "agent://context-diagnostics", diag);
+
+    // Final request budget guard (P0): never send a request we know exceeds
+    // the window — fail loudly with an actionable message instead of letting
+    // the provider reject it after the user waited.
+    if !fits || !budget.request_fits(history_tokens) {
+        return StreamOutcome {
+            text: String::new(),
+            usage: None,
+            thinking: String::new(),
+            signature: String::new(),
+            tool_calls: Vec::new(),
+            error: Some(format!(
+                "Context window exceeded even after trimming (need ~{} tokens, limit {}, output reserve {}). Start a new chat, run /compact, or lower the output limit in Settings.",
+                budget.request_estimate(history_tokens),
+                budget.limit,
+                budget.output_reserve
+            )),
+            cancelled: false,
+        };
+    }
+
     let (tx, mut rx) = tokio::sync::mpsc::channel::<StreamEvent>(128);
     tauri::async_runtime::spawn(async move {
         providers::stream_chat(

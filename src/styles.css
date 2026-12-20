@@ -4873,3 +4873,47 @@ button:disabled {
 .msg-dimmed {
   opacity: 0.28;
 }
+
+/* ===== Context diagnostics bar ===== */
+.ctx-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 760px;
+  margin: 0 auto 6px;
+  padding: 0 16px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.ctx-bar-label {
+  font-weight: 600;
+}
+.ctx-bar-track {
+  flex: 1;
+  display: flex;
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--secondary, rgb(0 0 0 / 8%));
+}
+.ctx-seg {
+  height: 100%;
+}
+.ctx-seg.sys {
+  background: var(--chart-1, #6b7280);
+}
+.ctx-seg.tools {
+  background: var(--chart-2, #a3a3a3);
+}
+.ctx-seg.hist {
+  background: var(--accent, #3b82f6);
+}
+.ctx-bar-pct {
+  min-width: 34px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ctx-bar-pct.hot {
+  color: var(--warning, #d97706);
+  font-weight: 700;
+}

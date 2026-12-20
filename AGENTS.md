@@ -86,6 +86,7 @@ Product name: `BytwCode`. Thương hiệu: `Bytw`. Identifier: `com.bytw.code`
 | `agent://status` | `{session, state}` | `running/waiting_permission/idle/error/cancelled` |
 | `agent://usage` | `{session, usage, model, step_*}` | Token/cost sau mỗi request |
 | `agent://todos` | `{session, todos}` | Todo list thay đổi |
+| `agent://context-diagnostics` | `{session, system_tokens, tool_tokens, history_tokens, limit, output_reserve, pct, dropped}` | Snapshot sử dụng context mỗi step |
 | `agent://permission-request` | `{id, session, tool, input, summary}` | Hỏi duyệt |
 | `agent://task-progress` | `{session, …}` | Subagent báo tiến độ |
 | `agent://error` | `{session, message}` | Lỗi turn |
