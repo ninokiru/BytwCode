@@ -17,7 +17,7 @@ pub fn set(account: &str, value: &str) -> bool {
             let _ = e.delete_credential();
             return true;
         }
-        return e.set_password(value).is_ok();
+        e.set_password(value).is_ok()
     }
     #[cfg(not(windows))]
     {

@@ -315,22 +315,23 @@ pub async fn stream(
                     if let Some(id) = tc["id"].as_str()
                         && !id.is_empty()
                     {
-                            tx.send(StreamEvent::ToolUseStart {
-                                index: idx,
-                                id: id.to_string(),
-                                name: tc["function"]["name"].as_str().unwrap_or_default().to_string(),
-                            })
-                            .await
-                            .map_err(|e| e.to_string())?;
-                        }
+                        tx.send(StreamEvent::ToolUseStart {
+                            index: idx,
+                            id: id.to_string(),
+                            name: tc["function"]["name"].as_str().unwrap_or_default().to_string(),
+                        })
+                        .await
+                        .map_err(|e| e.to_string())?;
                     }
                     if let Some(args) = tc["function"]["arguments"].as_str()
                         && !args.is_empty()
                     {
-                            tx.send(StreamEvent::ToolUseDelta { index: idx, json_fragment: args.to_string() })
-                                .await
-                                .map_err(|e| e.to_string())?;
-                        }
+                        tx.send(StreamEvent::ToolUseDelta {
+                            index: idx,
+                            json_fragment: args.to_string(),
+                        })
+                        .await
+                        .map_err(|e| e.to_string())?;
                     }
                 }
             }
