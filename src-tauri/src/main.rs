@@ -5,7 +5,12 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "mcp-serve") {
         // Headless MCP stdio server: expose BytwCode tools to other agents.
-        bytwcode_lib::mcp_server::run_stdio();
+        // Read-only by default; write/shell tools are explicit opt-ins.
+        let cfg = bytwcode_lib::mcp_server::McpConfig {
+            allow_write: args.iter().any(|a| a == "--mcp-allow-write"),
+            allow_shell: args.iter().any(|a| a == "--mcp-allow-shell"),
+        };
+        bytwcode_lib::mcp_server::run_stdio(cfg);
         return;
     }
     bytwcode_lib::run()

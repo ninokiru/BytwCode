@@ -159,6 +159,8 @@ export interface Settings {
   agent_models: Record<string, string>;
   /** Brave Search API key for the `web_search` tool (empty = tool unavailable). */
   search_api_key: string;
+  /** Write-only: a Brave Search key is stored (keyring); value never returns. */
+  search_api_key_set?: boolean;
   /** Substrings (case-insensitive) that block a bash command outright. */
   command_blocklist: string[];
   /** Restricted bash mode: only allowlisted executables may run (empty = full shell). */

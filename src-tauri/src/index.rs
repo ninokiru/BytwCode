@@ -474,8 +474,7 @@ pub fn repo_map(app: &AppHandle, cwd: &str, max_chars: usize) -> Option<String> 
             line.push_str("; ");
         }
         out.push_str(line.trim_end());
-        out.push('
-');
+        out.push('\n');
         if out.chars().count() >= max_chars {
             break;
         }

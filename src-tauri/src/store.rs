@@ -64,23 +64,48 @@ pub fn save_settings(app: &AppHandle, settings: &Settings) -> Result<(), String>
     let dir = data_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("create data dir: {e}"))?;
     let mut disk = settings.clone();
+    // P2 hardening: never fall back to plaintext. When the OS keyring refuses
+    // a key, refuse the save instead of writing the secret into settings.json.
+    let mut unsecured: Vec<String> = Vec::new();
     for p in &mut disk.providers {
         if !p.api_key.is_empty() {
             let account = provider_account(&p.name);
             if crate::secrets::set(&account, &p.api_key) {
                 p.api_key.clear();
+            } else {
+                unsecured.push(p.name.clone());
             }
         }
     }
-    if !disk.search_api_key.is_empty() && crate::secrets::set(SEARCH_ACCOUNT, &disk.search_api_key)
-    {
-        disk.search_api_key.clear();
+    if !disk.search_api_key.is_empty() {
+        if crate::secrets::set(SEARCH_ACCOUNT, &disk.search_api_key) {
+            disk.search_api_key.clear();
+        } else {
+            unsecured.push("Brave Search".to_string());
+        }
+    }
+    if !unsecured.is_empty() {
+        return Err(format!(
+            "OS Credential Manager is unavailable — API keys for {} were NOT saved (nothing was written in plaintext). Re-open Settings and try again.",
+            unsecured.join(", ")
+        ));
     }
     let raw = serde_json::to_string_pretty(&disk).map_err(|e| e.to_string())?;
     atomic_write(&dir.join("settings.json"), &raw)
 }
 
+/// Session ids are UUIDs we generate; anything else must never reach the
+/// filesystem as a path component (path traversal hardening).
+fn valid_session_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 pub fn load_session(app: &AppHandle, id: &str) -> Result<Option<Session>, String> {
+    if !valid_session_id(id) {
+        return Err(format!("invalid session id '{id}'"));
+    }
     let path = sessions_dir(app)?.join(format!("{id}.json"));
     if !path.exists() {
         return Ok(None);
@@ -92,6 +117,9 @@ pub fn load_session(app: &AppHandle, id: &str) -> Result<Option<Session>, String
 }
 
 pub fn save_session(app: &AppHandle, session: &Session) -> Result<(), String> {
+    if !valid_session_id(&session.id) {
+        return Err(format!("invalid session id '{}'", session.id));
+    }
     let dir = sessions_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("create sessions dir: {e}"))?;
     let raw = serde_json::to_string_pretty(session).map_err(|e| e.to_string())?;
@@ -121,6 +149,9 @@ pub fn list_sessions(app: &AppHandle) -> Result<Vec<SessionMeta>, String> {
 }
 
 pub fn delete_session(app: &AppHandle, id: &str) -> Result<(), String> {
+    if !valid_session_id(id) {
+        return Err(format!("invalid session id '{id}'"));
+    }
     let path = sessions_dir(app)?.join(format!("{id}.json"));
     if path.exists() {
         std::fs::remove_file(&path).map_err(|e| format!("delete session: {e}"))?;

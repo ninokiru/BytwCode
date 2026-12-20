@@ -212,6 +212,7 @@ const en = {
   routerHint:
     "Auto swaps the model once at turn start by task class — never mid-turn, so cost stays bounded. Smart keeps your model and asks the agent to verify edits with reviewer/tester subagents.",
   permSection: "Permissions",
+  searchKeySaved: "Saved — enter a new key to replace it",
   permModeLabel: "Permission mode",
   permModeAsk: "Ask every time",
   permModeAuto: "Auto (approve low-risk)",
@@ -453,6 +454,7 @@ const vi: { [K in keyof typeof en]: string } = {
   routerHint:
     "Auto đổi model một lần đầu turn theo loại task — không đổi giữa turn nên chi phí không tăng đột biến. Smart giữ model của bạn và yêu cầu agent tự review bằng subagent reviewer/tester.",
   permSection: "Quyền hạn",
+  searchKeySaved: "Đã lưu — nhập key mới nếu muốn thay thế",
   permModeLabel: "Chế độ duyệt quyền",
   permModeAsk: "Hỏi mỗi lần",
   permModeAuto: "Tự động (duyệt việc rủi ro thấp)",

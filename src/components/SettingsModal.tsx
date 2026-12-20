@@ -966,7 +966,9 @@ export function SettingsModal() {
                 <input
                   className="full"
                   type="password"
-                  placeholder="Brave Search API key"
+                  placeholder={
+                    draft.search_api_key_set ? t.searchKeySaved : "Brave Search API key"
+                  }
                   value={draft.search_api_key ?? ""}
                   onChange={(e) => setDraft((d) => ({ ...d, search_api_key: e.target.value }))}
                 />

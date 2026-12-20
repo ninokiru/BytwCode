@@ -180,12 +180,17 @@ Rules:\n{rules}",
 
 /// Appends project-level rules (`AGENTS.md`, `.bytwcode/rules.md`, config
 /// `rules`) and states the auto-check command when configured.
-fn with_project_rules(mut base: String, cwd: &str) -> String {
+fn with_project_rules(mut base: String, cwd: &str, repo_map: Option<&str>) -> String {
     let rules = crate::project::rules_for(cwd);
     if !rules.is_empty() {
         base.push_str("\n\nProject rules (from the repository — follow them):\n");
         base.push_str(&rules);
     }
+    if let Some(map) = repo_map {
+        base.push_str("\n\n");
+        base.push_str(map);
+    }
+    base.push_str(&crate::project::skills_prompt(cwd));
     if let Some(cmd) = crate::project::check_command(cwd) {
         base.push_str(&format!(
             "\n\nAfter each file edit the app automatically runs this project check command and appends its output to your last tool result:\n```\n{cmd}\n```\nFix any failures it reports before finishing."
@@ -932,6 +937,14 @@ async fn exec_tool(
         }
     }
     if tname == "bash_bg" {
+        // P1 hardening: subagents never spawn background shells — the intercept
+        // below would otherwise bypass the session permission gate entirely.
+        if ctx.is_subagent {
+            return Err(
+                "Background shell jobs cannot run from a subagent; ask the main agent so the user can approve them explicitly."
+                    .to_string(),
+            );
+        }
         let cmd = tinput
             .get("command")
             .and_then(|v| v.as_str())
@@ -1879,7 +1892,7 @@ pub async fn run_turn(
                         tinput.get("command").and_then(|v| v.as_str()).unwrap_or(""),
                     );
                 let auto_ok = !destructive
-                    && ctx.settings.permission_mode == "auto"
+                    && settings.permission_mode == "auto"
                     && is_low_risk(&tname, &tinput);
                 let approved = if (!destructive && permit_granted(&grants, &tname, &tinput, &cwd))
                     || auto_ok

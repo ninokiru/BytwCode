@@ -7,11 +7,32 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-/// Tools exposed over MCP. Interactive + index-backed tools are excluded:
-/// they need the Tauri runtime or an app handle.
-const EXPOSED: [&str; 8] = ["read", "write", "edit", "multi_edit", "bash", "glob", "grep", "list"];
+/// Read-only tools exposed over MCP by default — safe for any local caller.
+const READ_ONLY: [&str; 4] = ["read", "glob", "grep", "list"];
+/// Mutating tools: only exposed with the `--mcp-allow-write` flag.
+const WRITE_TOOLS: [&str; 2] = ["write", "edit"];
+/// Shell execution: only exposed with the `--mcp-allow-shell` flag — the MCP
+/// protocol has no permission gate, so the CALLER owns approvals; require the
+/// explicit flag so launching `mcp-serve` alone never grants shell access.
+const SHELL_TOOLS: [&str; 1] = ["bash"];
 
-pub fn run_stdio() {
+pub struct McpConfig {
+    pub allow_write: bool,
+    pub allow_shell: bool,
+}
+
+fn exposed(cfg: &McpConfig) -> Vec<&'static str> {
+    let mut v: Vec<&'static str> = READ_ONLY.to_vec();
+    if cfg.allow_write {
+        v.extend(WRITE_TOOLS);
+    }
+    if cfg.allow_shell {
+        v.extend(SHELL_TOOLS);
+    }
+    v
+}
+
+pub fn run_stdio(cfg: McpConfig) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -46,8 +67,8 @@ async fn serve() {
                 "serverInfo": { "name": "bytwcode", "version": env!("CARGO_PKG_VERSION") }
             }),
             "ping" => json!({}),
-            "tools/list" => json!({ "tools": tool_schemas() }),
-            "tools/call" => match tools_call(req.get("params")).await {
+            "tools/list" => json!({ "tools": tool_schemas(&cfg) }),
+            "tools/call" => match tools_call(req.get("params"), &cfg).await {
                 Ok(v) => v,
                 Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
             },
@@ -63,10 +84,11 @@ async fn serve() {
     }
 }
 
-fn tool_schemas() -> Value {
+fn tool_schemas(cfg: &McpConfig) -> Value {
+    let allowed = exposed(cfg);
     let tools: Vec<Value> = crate::tools::definitions()
         .into_iter()
-        .filter(|t| EXPOSED.contains(&t.name.as_str()))
+        .filter(|t| allowed.contains(&t.name.as_str()))
         .map(|t| {
             json!({
                 "name": t.name,
@@ -78,14 +100,16 @@ fn tool_schemas() -> Value {
     json!({ "tools": tools })
 }
 
-async fn tools_call(params: Option<&Value>) -> Result<Value, String> {
+async fn tools_call(params: Option<&Value>, cfg: &McpConfig) -> Result<Value, String> {
     let params = params.ok_or("missing params")?;
     let name = params
         .get("name")
         .and_then(|v| v.as_str())
         .ok_or("missing params.name")?;
-    if !EXPOSED.contains(&name) {
-        return Err(format!("tool '{name}' is not exposed by this server"));
+    if !exposed(cfg).contains(&name) {
+        return Err(format!(
+            "tool '{name}' is not exposed by this server (pass --mcp-allow-write / --mcp-allow-shell to enable more)"
+        ));
     }
     let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
     let cwd = std::env::current_dir()

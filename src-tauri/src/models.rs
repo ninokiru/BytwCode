@@ -358,6 +358,10 @@ pub struct Settings {
     /// Stored in the OS keyring rather than plaintext JSON when available.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub search_api_key: String,
+    /// Write-only flag for the UI: a Brave key is stored (keyring) but its
+    /// value is never returned to the frontend.
+    #[serde(default)]
+    pub search_api_key_set: bool,
     /// Substrings (case-insensitive) that block a `bash` command outright.
     #[serde(default)]
     pub command_blocklist: Vec<String>,
@@ -438,6 +442,7 @@ impl Default for Settings {
             mcp_servers: Vec::new(),
             agent_models: HashMap::new(),
             search_api_key: String::new(),
+            search_api_key_set: false,
             command_blocklist: Vec::new(),
             bash_allowlist: Vec::new(),
             allow_outside_workspace: false,

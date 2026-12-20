@@ -47,6 +47,9 @@ pub async fn get_settings(app: AppHandle) -> Result<Settings, String> {
     for p in &mut settings.providers {
         p.api_key.clear();
     }
+    // Same write-only treatment for the Brave Search key (P1 fix).
+    settings.search_api_key_set = !settings.search_api_key.is_empty();
+    settings.search_api_key.clear();
     Ok(settings)
 }
 
