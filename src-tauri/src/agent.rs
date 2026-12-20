@@ -451,7 +451,7 @@ fn project_trusted(settings: &crate::models::Settings, cwd: &str) -> bool {
 
 use crate::context::estimate_tokens;
 
-fn message_tokens(m: &Message) -> usize {
+pub(crate) fn message_tokens(m: &Message) -> usize {
     let mut n = 4usize;
     for b in &m.blocks {
         n += match b {

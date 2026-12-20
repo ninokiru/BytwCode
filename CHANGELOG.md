@@ -61,6 +61,18 @@ All notable changes to **BytwCode** — latest first.
 - **Release hardening** — a failed build now deletes the empty release + tag
   it created, so one bad commit can no longer silently block all same-day
   rebuilds; clippy collapsible-if warnings in the OpenAI stream fixed.
+- **Testing & benchmark suite** — scale tests for the context engine
+  (100+ turn sessions, 500 tool calls, 100k-char tool results, 8K/32K/128K
+  windows, multi-language estimation bounds, pairing invariants), tool
+  integration tests (write/read/edit roundtrip, path-traversal rejection,
+  atomic edit failure) — all in `cargo test`.
+- **Security workflow** — CodeQL static analysis (JS/TS), RustSec advisory
+  check on Cargo.lock, npm audit, PR dependency review (weekly + on push).
+- **Nightly regression workflow** — full test suite in release mode every
+  night on a clean machine, report stored as artifact for cross-version
+  comparison.
+- **Release validation** — the run now fails if any required asset
+  (installer/signature/manifest) is missing after upload.
 - **Extra CI checks** — BOM/invalid-UTF-8 scan and a tracked-files secret
   scan (AGENTS.md rules 3 & 10 enforced automatically).
 - **Context diagnostics** — a slim bar above the conversation shows real

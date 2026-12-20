@@ -1,0 +1,52 @@
+name: Nightly Regression
+
+# Mục đích: chạy bộ test + benchmark Context Engine mỗi đêm trên máy sạch,
+# lưu báo cáo làm baseline so sánh giữa các phiên bản (regression = thứ từng
+# chạy tốt mà broke sau commit mới). Manual dispatch để chạy khi nghi ngờ.
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # 02:00 UTC hằng đêm
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    name: Full test suite + context benchmarks
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Run all tests (release mode — benchmark-like timings)
+        working-directory: src-tauri
+        run: |
+          cargo test --release 2>&1 | tee /tmp/test-report.txt
+          exit ${PIPESTATUS[0]}
+      - name: Context engine benchmark summary
+        working-directory: src-tauri
+        run: |
+          {
+            echo "## Nightly context-engine regression — $(date -u +%F)"
+            echo ""
+            echo "| Test | Result |"
+            echo "|---|---|"
+            grep -oE "test [a-z_:]+ \.\.\. (ok|FAILED)" /tmp/test-report.txt \
+              | sed 's/test /| /; s/ \.\.\. / | /' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "bench tests executed — see summary"
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-test-report-${{ github.run_id }}
+          path: /tmp/test-report.txt
+          retention-days: 30

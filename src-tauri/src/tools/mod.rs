@@ -397,3 +397,112 @@ pub fn truncate_chars(s: &str, max: usize) -> String {
     }
     format!("{}…", &s[..end])
 }
+
+#[cfg(test)]
+mod integration_tests {
+    use super::*;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Unique temp workspace per test (no tempfile crate — std only).
+    fn temp_ws(tag: &str) -> PathBuf {
+        static N: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "bytw_test_{}_{}_{}",
+            tag,
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    async fn run(name: &str, input: Value, cwd: &std::path::Path) -> Result<String, String> {
+        execute(name, input, cwd.to_str().unwrap(), true).await
+    }
+
+    #[tokio::test]
+    async fn write_read_edit_roundtrip() {
+        let ws = temp_ws("roundtrip");
+        // write
+        run("write", serde_json::json!({"path": "a.txt", "content": "hello"}), &ws)
+            .await
+            .unwrap();
+        assert_eq!(fs::read_to_string(ws.join("a.txt")).unwrap(), "hello");
+        // read
+        let out = run("read", serde_json::json!({"path": "a.txt"}), &ws).await.unwrap();
+        assert!(out.contains("hello"));
+        // edit
+        run(
+            "edit",
+            serde_json::json!({"path": "a.txt", "old_string": "hello", "new_string": "hi there"}),
+            &ws,
+        )
+        .await
+        .unwrap();
+        assert_eq!(fs::read_to_string(ws.join("a.txt")).unwrap(), "hi there");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn path_traversal_is_rejected() {
+        let ws = temp_ws("traversal");
+        let err = run(
+            "write",
+            serde_json::json!({"path": "../outside.txt", "content": "x"}),
+            &ws,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_lowercase().contains("outside the workspace"), "{err}");
+        // Absolute path outside the workspace too.
+        let outside = std::env::temp_dir().join("bytw_definitely_outside.txt");
+        let err = run(
+            "write",
+            serde_json::json!({"path": outside.to_string_lossy(), "content": "x"}),
+            &ws,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_lowercase().contains("outside the workspace"), "{err}");
+        assert!(!outside.exists(), "nothing may be written outside");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn grep_and_glob_find_content() {
+        let ws = temp_ws("grep_glob");
+        fs::write(ws.join("src.rs"), "fn find_me() {}\nlet other = 1;\n").unwrap();
+        fs::create_dir_all(ws.join("sub")).unwrap();
+        fs::write(ws.join("sub", "b.rs"), "struct Thing;\n").unwrap();
+        let grep = run(
+            "grep",
+            serde_json::json!({"pattern": "find_me", "path": "."}),
+            &ws,
+        )
+        .await
+        .unwrap();
+        assert!(grep.contains("src.rs"), "{grep}");
+        let glob = run("glob", serde_json::json!({"pattern": "**/*.rs"}), &ws).await.unwrap();
+        assert!(glob.contains("src.rs") && glob.contains("b.rs"), "{glob}");
+        let _ = fs::remove_dir_all(&ws);
+    }
+
+    #[tokio::test]
+    async fn bash_runs_and_edit_failure_is_atomic() {
+        let ws = temp_ws("bash");
+        run("bash", serde_json::json!({"command": "echo ok"}), &ws).await.unwrap();
+        fs::write(ws.join("e.txt"), "alpha beta").unwrap();
+        let err = run(
+            "edit",
+            serde_json::json!({"path": "e.txt", "old_string": "missing", "new_string": "x"}),
+            &ws,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("old_string not found"), "{err}");
+        assert_eq!(fs::read_to_string(ws.join("e.txt")).unwrap(), "alpha beta");
+        let _ = fs::remove_dir_all(&ws);
+    }
+}

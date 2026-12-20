@@ -251,3 +251,184 @@ mod tests {
         assert!(tool_schema_tokens(&many) > tool_schema_tokens(&one) * 10);
     }
 }
+
+#[cfg(test)]
+mod bench_tests {
+    use super::*;
+    use crate::models::{Block, Message, Role};
+    use std::time::Instant;
+
+    fn user_text(id: &str, text: &str) -> Message {
+        let mut m = Message::new(Role::User, vec![Block::text(text)]);
+        m.id = id.into();
+        m
+    }
+
+    fn turn(i: usize, tool_payload: &str) -> Vec<Message> {
+        vec![
+            user_text(&format!("u{i}"), &format!("step {i}: please inspect")),
+            Message::new(
+                Role::Assistant,
+                vec![Block::ToolUse {
+                    id: format!("t{i}"),
+                    name: "read".into(),
+                    input: serde_json::json!({"path": format!("src/f{i}.rs")}),
+                }],
+            ),
+            Message::new(
+                Role::User,
+                vec![Block::ToolResult {
+                    tool_use_id: format!("t{i}"),
+                    content: tool_payload.into(),
+                    is_error: false,
+                }],
+            ),
+        ]
+    }
+
+    /// Scale: a 100+ turn session (300+ messages) still trims to budget and
+    /// keeps a valid request start.
+    #[test]
+    fn scale_100_turns_trims_to_budget() {
+        let mut messages: Vec<Message> = vec![user_text("goal", "build the payment module")];
+        for i in 0..120 {
+            messages.extend(turn(i, &"log line for the tool output; ".repeat(20)));
+        }
+        assert!(messages.len() >= 360);
+        for budget in [8_000usize, 32_000, 128_000] {
+            let (fit, fits) = fit_history(&messages, budget);
+            assert!(fits, "budget {budget}");
+            assert!(is_valid_start(&fit[0]), "budget {budget} must start on a user turn");
+            let total: usize = fit.iter().map(message_tokens).sum();
+            assert!(total <= budget, "budget {budget}, got {total}");
+        }
+    }
+
+    /// Scale: 500 tool calls — tool-result payloads shrink, pairing stays
+    /// valid, and the newest turns survive.
+    #[test]
+    fn scale_500_tool_calls() {
+        let mut messages: Vec<Message> = vec![user_text("goal", "task")];
+        for i in 0..500 {
+            messages.extend(turn(i, &"x".repeat(400)));
+        }
+        let t0 = Instant::now();
+        let (fit, fits) = fit_history(&messages, 32_000);
+        let elapsed = t0.elapsed();
+        assert!(fits);
+        // Trimming must be fast — it runs every model step.
+        assert!(elapsed.as_millis() < 2_000, "trim took {elapsed:?}");
+        assert!(fit.len() < messages.len(), "some history must be dropped");
+        // Every kept tool_result must have its tool_use counterpart somewhere
+        // earlier (pairing invariant).
+        let use_ids: std::collections::HashSet<&str> = fit
+            .iter()
+            .flat_map(|m| m.blocks.iter())
+            .filter_map(|b| match b {
+                Block::ToolUse { id, .. } => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        for m in &fit {
+            for b in &m.blocks {
+                if let Block::ToolResult { tool_use_id, .. } = b {
+                    assert!(use_ids.contains(tool_use_id.as_str()), "orphan result {tool_use_id}");
+                }
+            }
+        }
+    }
+
+    /// 100k-char tool result across the three realistic window sizes.
+    #[test]
+    fn tool_result_100k_chars_fits_all_windows() {
+        let big = "z".repeat(100_000);
+        for budget in [8_000usize, 32_000, 128_000] {
+            let messages = vec![
+                user_text("u1", "task"),
+                Message::new(
+                    Role::User,
+                    vec![Block::ToolResult {
+                        tool_use_id: "t1".into(),
+                        content: big.clone(),
+                        is_error: false,
+                    }],
+                ),
+                user_text("u2", "continue"),
+            ];
+            let (fit, fits) = fit_history(&messages, budget);
+            assert!(fits, "budget {budget}");
+            assert!(fit.iter().any(|m| m.id == "u2"), "budget {budget}: newest turn lost");
+            let has_marker = fit.iter().any(|m| {
+                m.blocks.iter().any(|b| match b {
+                    Block::ToolResult { content, .. } => content.contains("chars omitted"),
+                    _ => false,
+                })
+            });
+            assert!(has_marker, "budget {budget}: payload must carry a truncation marker");
+        }
+    }
+
+    /// Estimator sanity across languages/JSON — every class within 3x of the
+    /// ASCII baseline, and monotone with content growth.
+    #[test]
+    fn estimator_error_bounds_multi_language() {
+        let samples = [
+            "plain english prose sentence for token estimation",
+            "Tiếng Việt có dấu: ứng dụng BytwCode chạy tốt",
+            "fn calculate_total(items: &[Item]) -> Result<u64, Error> { items.iter().map(|i| i.price).sum() }",
+            r#"{"name":"bytw","tokens":1234,"nested":{"list":[1,2,3],"ok":true}}"#,
+        ];
+        for s in samples {
+            let est = estimate_tokens(s);
+            let ascii_baseline = s.chars().count() / 4;
+            assert!(
+                est >= ascii_baseline && est <= ascii_baseline * 3 + 4,
+                "'{}' est {est} vs baseline {ascii_baseline}",
+                &s[..s.len().min(24)]
+            );
+        }
+        // Monotone: more content never estimates lower.
+        assert!(estimate_tokens("short") <= estimate_tokens("short + more content here"));
+    }
+
+    /// Budget invariants across 8K / 32K / 128K windows.
+    #[test]
+    fn budget_invariants_8k_32k_128k() {
+        let system = "You are BytwCode, an AI coding agent.".repeat(4);
+        let defs: Vec<ToolDef> = (0..100)
+            .map(|i| ToolDef {
+                name: format!("mcp_tool_{i}"),
+                description: "An MCP tool with a description long enough to cost real tokens in the request.".into(),
+                parameters: serde_json::json!({"type":"object","properties":{"path":{"type":"string"},"mode":{"type":"string"}}}),
+            })
+            .collect();
+        for limit in [8_000u32, 32_000, 128_000] {
+            let b = budget(limit, 0, 0, &system, &defs);
+            assert!(b.output_reserve <= b.limit / 2, "reserve cap at {limit}");
+            if let Some(h) = b.history {
+                assert!(h > 0 && h < b.limit, "history sane at {limit}: {h}");
+                assert!(b.request_estimate(h) <= b.limit);
+            } else {
+                // 8k with 100 MCP tools may legitimately not fit — that must
+                // be REPORTED, not silently forced.
+                assert!(limit <= 32_000, "only tiny windows may be insufficient, {limit}");
+            }
+        }
+    }
+
+    /// Compaction on a long history: 2 full turns survive, summary replaces
+    /// the rest — measured for token savings, not just "it ran".
+    #[test]
+    fn pick_cut_scales_and_saves() {
+        let mut messages: Vec<Message> = vec![user_text("goal", "the original task")];
+        for i in 0..200 {
+            messages.extend(turn(i, &"payload ".repeat(50)));
+        }
+        let cut = pick_cut(&messages, 2);
+        assert!(cut > 0, "must find a cut point");
+        assert!(is_clean_start(&messages[cut]));
+        let dropped: usize = messages[..cut].iter().map(crate::agent::message_tokens).sum();
+        let kept: usize = messages[cut..].iter().map(crate::agent::message_tokens).sum();
+        assert!(dropped > kept, "compaction must free the majority: {dropped} vs {kept}");
+    }
+}

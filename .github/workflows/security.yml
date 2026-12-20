@@ -1,0 +1,74 @@
+name: Security
+
+# Mục đích: phát hiện LỖI BẢO MẬT — khác hẳn CI (compile/test) và Release.
+# - CodeQL: phân tích tĩnh tìm lỗ hổng code (Rust + JavaScript)
+# - Dependency review: diff dependency mới trên PR so với base
+# - Rust advisory check: quét Cargo.lock theo RustSec database
+# - npm audit: quét package-lock.json
+# Mỗi job phát hiện MỘT loại lỗi riêng, không trùng lặp.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1" # 03:00 UTC mỗi thứ Hai — quét lại trên dependency mới
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  codeql:
+    name: CodeQL (static analysis)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+      # CodeQL cần thấy build để phân tích JS/TS (vite build đủ).
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  rust-advisories:
+    name: RustSec (Cargo.lock)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  npm-audit:
+    name: npm audit (package-lock)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # critical chặn, high/critical hiển thị chi tiết
+      - run: npm audit --audit-level=critical
+
+  dependency-review:
+    name: Dependency review (PR diff)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high

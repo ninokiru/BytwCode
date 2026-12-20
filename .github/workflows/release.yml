@@ -188,6 +188,184 @@ jobs:
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
 
+      # P0 release validation: fail the run unless every required asset
+      # is present (installer + signature + updater manifest). The failure
+      # cleanup step below then removes the incomplete release.
+      - name: Validate release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          release_complete() {
+            local NAMES="$1"
+            [ -z "$NAMES" ] && return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q 'latest.json
+      # (or too little) was uploaded, remove it so nothing stale is left
+      # behind. Complete-enough releases stay for manual inspection.
+      - name: Cleanup incomplete release on failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          release_complete() {
+            local NAMES="$1"
+            [ -z "$NAMES" ] && return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q 'latest.json$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe.sig$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi.sig$' || return 1
+            return 0
+          }
+          NAMES=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")' 2>/dev/null || echo "")
+          if ! release_complete "$NAMES"; then
+            echo "build failed with an incomplete release — deleting $TAG"
+            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          fi
+ || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe
+      # (or too little) was uploaded, remove it so nothing stale is left
+      # behind. Complete-enough releases stay for manual inspection.
+      - name: Cleanup incomplete release on failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          release_complete() {
+            local NAMES="$1"
+            [ -z "$NAMES" ] && return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q 'latest.json$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe.sig$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi.sig$' || return 1
+            return 0
+          }
+          NAMES=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")' 2>/dev/null || echo "")
+          if ! release_complete "$NAMES"; then
+            echo "build failed with an incomplete release — deleting $TAG"
+            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          fi
+ || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe.sig
+      # (or too little) was uploaded, remove it so nothing stale is left
+      # behind. Complete-enough releases stay for manual inspection.
+      - name: Cleanup incomplete release on failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          release_complete() {
+            local NAMES="$1"
+            [ -z "$NAMES" ] && return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q 'latest.json$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe.sig$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi.sig$' || return 1
+            return 0
+          }
+          NAMES=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")' 2>/dev/null || echo "")
+          if ! release_complete "$NAMES"; then
+            echo "build failed with an incomplete release — deleting $TAG"
+            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          fi
+ || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi
+      # (or too little) was uploaded, remove it so nothing stale is left
+      # behind. Complete-enough releases stay for manual inspection.
+      - name: Cleanup incomplete release on failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          release_complete() {
+            local NAMES="$1"
+            [ -z "$NAMES" ] && return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q 'latest.json$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe.sig$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi.sig$' || return 1
+            return 0
+          }
+          NAMES=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")' 2>/dev/null || echo "")
+          if ! release_complete "$NAMES"; then
+            echo "build failed with an incomplete release — deleting $TAG"
+            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          fi
+ || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi.sig
+      # (or too little) was uploaded, remove it so nothing stale is left
+      # behind. Complete-enough releases stay for manual inspection.
+      - name: Cleanup incomplete release on failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          release_complete() {
+            local NAMES="$1"
+            [ -z "$NAMES" ] && return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q 'latest.json$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -q -- '-setup.exe.sig$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi$' || return 1
+            printf '%s' "$NAMES" | tr ',' '
+' | grep -qE '.msi.sig$' || return 1
+            return 0
+          }
+          NAMES=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")' 2>/dev/null || echo "")
+          if ! release_complete "$NAMES"; then
+            echo "build failed with an incomplete release — deleting $TAG"
+            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          fi
+ || return 1
+            return 0
+          }
+          NAMES=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")')
+          echo "assets: $NAMES"
+          release_complete "$NAMES" || { echo "MISSING required assets"; exit 1; }
+          echo "release validation OK"
       # If the build fails after the release object was created and nothing
       # (or too little) was uploaded, remove it so nothing stale is left
       # behind. Complete-enough releases stay for manual inspection.
