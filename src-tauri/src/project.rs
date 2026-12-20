@@ -74,22 +74,16 @@ pub fn rules_for(cwd: &str) -> String {
     if parts.iter().any(|p| p.contains(".bytwcode/memory.md")) {
         parts.push(MEMORY_SCHEMA.trim().to_string());
     }
+    // NOTE: skills are advertised ONCE, in with_project_rules() via
+    // skills_prompt() — duplicating the index here would burn tokens.
     let joined = parts.join("\n\n");
     let max = 16_000usize;
-    let mut out = if joined.chars().count() <= max {
+    if joined.chars().count() <= max {
         joined
     } else {
         let cut: String = joined.chars().take(max).collect();
         format!("{cut}\n… [rules truncated]")
-    };
-    let skills = skills_summary(cwd);
-    if !skills.is_empty() {
-        if !out.is_empty() {
-            out.push_str("\n\n");
-        }
-        out.push_str(&skills);
     }
-    out
 }
 
 /// Provenance schema for `.bytwcode/memory.md` — injected into the system
@@ -97,59 +91,6 @@ pub fn rules_for(cwd: &str) -> String {
 /// free-form dump. The file is loaded verbatim as rules (see `with_rules`);
 /// this block tells the agent HOW to append.
 const MEMORY_SCHEMA: &str = "\n\n## Project memory (.bytwcode/memory.md)\n\nDurable project knowledge lives there. Append with the edit tool, one bullet per fact, ALWAYS in this schema:\n\n`- [fact|decision|build|known-issue|preference] YYYY-MM-DD — <content> (source: <what proved it>)`\n\n- `fact` — structure/dependency truth (\"tests live in src-tauri/tests\")\n- `decision` — an architecture choice and its why (\"SQLite for sessions — no server dep\")\n- `build` — build/verify commands and their quirks\n- `known-issue` — a bug/pitfall already hit, with the workaround\n- `preference` — explicit user preference (UI, style, workflow)\n\nRules: source is mandatory (command output, commit, user statement); never store secrets, tokens or personal data; correct a wrong entry by replacing it — do not stack contradictions; if unsure, ask the user instead of writing.";
-
-/// Lists project skills under `.bytwcode/skills/<name>/SKILL.md` (name +
-/// first description line) so the agent knows which reusable procedures
-/// exist and can `read` the full SKILL.md when a task matches.
-fn skills_summary(cwd: &str) -> String {
-    let dir = Path::new(cwd).join(".bytwcode").join("skills");
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return String::new();
-    };
-    let mut rows: Vec<String> = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let file = if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("md") {
-            path.clone()
-        } else if path.is_dir() {
-            path.join("SKILL.md")
-        } else {
-            continue;
-        };
-        let Some(raw) = read_text(&file) else {
-            continue;
-        };
-        let name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_string();
-        if name.is_empty() || name.eq_ignore_ascii_case("skill") {
-            continue;
-        }
-        let desc = raw
-            .lines()
-            .map(|l| l.trim())
-            .find(|l| !l.is_empty() && !l.starts_with("---"))
-            .unwrap_or("")
-            .trim_start_matches('#')
-            .trim();
-        let rel = file
-            .strip_prefix(Path::new(cwd))
-            .unwrap_or(&file)
-            .to_string_lossy()
-            .replace('\\', "/");
-        rows.push(format!("- `{name}` — {} (`{rel}`)", crate::tools::truncate_chars(desc, 160)));
-    }
-    if rows.is_empty() {
-        return String::new();
-    }
-    rows.sort();
-    format!(
-        "Project skills (read the SKILL.md before applying one):\n{}",
-        rows.join("\n")
-    )
-}
 
 /// The project's verification command, if configured.
 pub fn check_command(cwd: &str) -> Option<String> {
@@ -256,7 +197,29 @@ fn project_command_files(cwd: &str) -> Vec<(String, String, String)> {
 /// can read and follow when a task matches, and the user can invoke via
 /// `/name`.
 pub fn skill_files(cwd: &str) -> Vec<(String, String, String)> {
-    command_files(cwd, "skills")
+    let mut out = command_files(cwd, "skills");
+    // Also accept the <name>/SKILL.md directory convention.
+    let dir = Path::new(cwd).join(".bytwcode").join("skills");
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else { continue };
+            let name = name.trim();
+            if name.is_empty() {
+                continue;
+            }
+            let Some(raw) = read_text(&path.join("SKILL.md")) else { continue };
+            let (desc, body) = parse_command_file(&raw);
+            if !out.iter().any(|(n, _, _)| n == name) {
+                out.push((name.to_string(), desc, body));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
 }
 
 fn command_files(cwd: &str, sub: &str) -> Vec<(String, String, String)> {

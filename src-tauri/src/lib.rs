@@ -4,6 +4,7 @@ mod capabilities;
 mod index;
 mod checkpoint;
 mod commands;
+mod context;
 mod compact;
 mod git;
 mod jobs;

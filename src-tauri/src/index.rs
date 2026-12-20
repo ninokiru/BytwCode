@@ -430,15 +430,14 @@ function main() {}
 /// signatures — enough for the model to orient without reading whole files.
 /// Re-indexes once when the cache is empty. Capped to ~`max_chars`.
 pub fn repo_map(app: &AppHandle, cwd: &str, max_chars: usize) -> Option<String> {
+    // Always refresh: reindex() is already incremental (mtime check per file,
+    // deleted files dropped) so this keeps the map from going stale after the
+    // user or the agent edits files, without a full re-parse.
+    let _ = reindex(app, cwd);
     let idx = load(app, cwd);
-    let idx = if idx.files.is_empty() {
-        match reindex(app, cwd) {
-            Ok(n) if n > 0 => load(app, cwd),
-            _ => return None,
-        }
-    } else {
-        idx
-    };
+    if idx.files.is_empty() {
+        return None;
+    }
     if idx.files.is_empty() {
         return None;
     }

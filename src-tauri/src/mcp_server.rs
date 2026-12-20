@@ -37,10 +37,10 @@ pub fn run_stdio(cfg: McpConfig) {
         .enable_all()
         .build()
         .expect("tokio runtime");
-    rt.block_on(serve());
+    rt.block_on(serve(cfg));
 }
 
-async fn serve() {
+async fn serve(cfg: McpConfig) {
     let stdin = tokio::io::stdin();
     let mut reader = BufReader::new(stdin).lines();
     let mut stdout = tokio::io::stdout();

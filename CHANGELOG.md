@@ -26,6 +26,21 @@ All notable changes to **BytwCode** — latest first.
 
 ### [Add]
 
+- **Unified context budget** (new `context.rs`): one token estimator for all
+  stages (class-aware: code/JSON denser than prose, CJK 1 token/char,
+  Vietnamese ~2.2 chars/token), tool/MCP schemas and output/thinking reserve
+  counted into the budget, model-aware limits everywhere.
+- **Final request budget guard** — a request known to exceed the window is
+  refused with an actionable message instead of being sent and rejected.
+- **Correct auto-compaction** — triggers on the model's real window (not the
+  settings value), keeps 2 full turns (tool-call/result pairs intact) instead
+  of 4 raw messages, and reports a failed persist instead of claiming success.
+- **Incremental repo map** — refreshed every turn via mtime-based reindex so
+  it never goes stale after edits.
+- Oversized single messages (giant pastes/tool inputs) are clamped head+tail
+  during trimming; summarizer input capped to fit small-context models;
+  skills index no longer duplicated in the system prompt.
+
 - **Permission mode "Auto"** — auto-approves read-only work (reading files,
   grep, git status/diff/log, version checks) without asking; anything that
   writes, executes project code or mutates state still asks (Settings).

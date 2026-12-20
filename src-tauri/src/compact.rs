@@ -61,18 +61,22 @@ fn is_clean_start(m: &Message) -> bool {
         && !m.blocks.iter().any(|b| matches!(b, Block::ToolResult { .. }))
 }
 
-/// Index where the kept tail starts: at least `keep` messages are kept, and
-/// the tail always begins on a plain user turn (so tool-result pairing stays
-/// valid). Returns 0 when there is nothing older to compact.
-pub fn pick_cut(messages: &[Message], keep: usize) -> usize {
-    if messages.len() <= keep {
+/// Index where the kept tail starts: the last `keep_turns` full conversation
+/// turns (a turn = a clean user message through to the next clean user
+/// message) are kept whole, so tool-call ↔ tool-result pairing never breaks.
+/// Returns 0 when there is nothing older to compact.
+pub fn pick_cut(messages: &[Message], keep_turns: usize) -> usize {
+    // Collect indices of clean turn starts.
+    let starts: Vec<usize> = (0..messages.len())
+        .filter(|&i| is_clean_start(&messages[i]))
+        .collect();
+    // Need one more turn boundary than we keep to have something to cut.
+    if starts.len() <= keep_turns + 1 {
         return 0;
     }
-    let mut cut = messages.len() - keep;
-    while cut > 0 && !is_clean_start(&messages[cut]) {
-        cut -= 1;
-    }
-    cut
+    // Cut right before the (N - keep)-th turn start.
+    let cut_index = starts[starts.len() - keep_turns - 1];
+    cut_index
 }
 
 fn shorten_middle(text: &str, cap: usize) -> String {
@@ -94,7 +98,9 @@ pub async fn summarize(
     model: &str,
     transcript: &str,
 ) -> Result<String, String> {
-    let transcript = shorten_middle(transcript, 80_000);
+    // Cap the summarizer input: 80k chars ≈ 20k tokens would itself blow
+    // small-context models. 24k chars ≈ ~6k tokens + 4k output fits 16k+.
+    let transcript = shorten_middle(transcript, 24_000);
     let system = "You compress coding-agent conversation history. Produce a dense, faithful summary that preserves: the user's goals and constraints, decisions made, files created or edited with exact paths and what changed, commands run and their outcomes, unresolved errors, and the current state / next steps. Use short bullet sections. Do not invent details that are not in the transcript.";
     let prompt = format!(
         "Summarize the earlier conversation segment below so work can continue without the full transcript. Capture everything needed to pick up where it left off.\n\n<transcript>\n{transcript}\n</transcript>"

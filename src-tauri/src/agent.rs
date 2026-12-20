@@ -449,20 +449,7 @@ fn project_trusted(settings: &crate::models::Settings, cwd: &str) -> bool {
 // configured window, and if a single huge tool result still doesn't fit,
 // compact tool outputs before giving up.
 
-fn estimate_tokens(s: &str) -> usize {
-    // No tokenizer ships with the app. ASCII averages ~4 chars/token;
-    // Vietnamese/CJK/emoji and other non-ASCII text is closer to 1.5.
-    let mut ascii = 0usize;
-    let mut other = 0usize;
-    for c in s.chars() {
-        if c.is_ascii() {
-            ascii += 1;
-        } else {
-            other += 1;
-        }
-    }
-    ((ascii + 3) / 4 + (other * 2 + 2) / 3).max(1)
-}
+use crate::context::estimate_tokens;
 
 fn message_tokens(m: &Message) -> usize {
     let mut n = 4usize;
@@ -483,20 +470,6 @@ fn message_tokens(m: &Message) -> usize {
     n
 }
 
-/// Token budget for conversation history, after reserving room for the reply
-/// and the system prompt.
-fn context_budget(context_limit: u32, max_tokens: u32, system: &str) -> usize {
-    let limit = (context_limit as usize).max(4_000);
-    // Providers use their own default output cap when max_tokens is 0.
-    let reserve = if max_tokens == 0 {
-        16_384
-    } else {
-        (max_tokens as usize).max(1_024)
-    };
-    let system_tokens = estimate_tokens(system);
-    limit.saturating_sub(reserve + system_tokens + 256).max(1_000)
-}
-
 /// A message that can legally start a request: a plain user turn (not an
 /// assistant turn and not an orphaned tool_result user turn).
 fn is_valid_start(m: &Message) -> bool {
@@ -505,19 +478,81 @@ fn is_valid_start(m: &Message) -> bool {
         && !m.blocks.iter().any(|b| matches!(b, Block::ToolResult { .. }))
 }
 
+/// Clamps single oversized non-tool-result blocks (a giant user paste, a
+/// huge assistant reply, a massive tool-call input) that tool-result
+/// compaction alone can never shrink.
+fn clamp_oversized(messages: &[Message], max_block_chars: usize) -> Vec<Message> {
+    messages
+        .iter()
+        .map(|m| {
+            let needs = m.blocks.iter().any(|b| match b {
+                Block::Text { text } => text.chars().count() > max_block_chars,
+                Block::ToolUse { input, .. } => {
+                    input.to_string().chars().count() > max_block_chars
+                }
+                _ => false,
+            });
+            if !needs {
+                return m.clone();
+            }
+            let blocks: Vec<Block> = m
+                .blocks
+                .iter()
+                .map(|b| match b {
+                    Block::Text { text } if text.chars().count() > max_block_chars => {
+                        Block::Text { text: shorten_middle(text, max_block_chars) }
+                    }
+                    Block::ToolUse { id, name, input } if input.to_string().chars().count() > max_block_chars => {
+                        Block::ToolUse {
+                            id: id.clone(),
+                            name: name.clone(),
+                            input: serde_json::Value::String(shorten_middle(
+                                &input.to_string(),
+                                max_block_chars,
+                            )),
+                        }
+                    }
+                    other => other.clone(),
+                })
+                .collect();
+            Message { id: m.id.clone(), role: m.role, blocks }
+        })
+        .collect()
+}
+
+/// Helper shared with the clamp step (same head+tail style as tool results).
+fn shorten_middle(text: &str, cap: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= cap {
+        return text.to_string();
+    }
+    let head_n = cap * 2 / 3;
+    let tail_n = cap / 4;
+    let head: String = chars[..head_n].iter().collect();
+    let tail: String = chars[chars.len() - tail_n..].iter().collect();
+    let omitted = chars.len().saturating_sub(head_n + tail_n);
+    format!("{head}
+… [{omitted} chars omitted to fit the context window]
+{tail}")
+}
+
 /// Returns a copy of `messages` that fits `budget` estimated tokens, dropping
 /// the oldest turns first. Always starts on a valid user turn so both the
-/// Anthropic and OpenAI message formats stay valid.
-fn fit_history(messages: &[Message], budget: usize) -> Vec<Message> {
+/// Anthropic and OpenAI message formats stay valid. The bool reports whether
+/// the result actually fits — the caller must NOT send the request when it
+/// is false (final request budget guard).
+fn fit_history(messages: &[Message], budget: usize) -> (Vec<Message>, bool) {
     if messages.is_empty() {
-        return Vec::new();
+        return (Vec::new(), true);
     }
+    // Pass 0: clamp single oversized blocks (giant pastes, huge tool inputs).
+    let messages = clamp_oversized(messages, 40_000);
     let costs: Vec<usize> = messages.iter().map(message_tokens).collect();
     let starts: Vec<usize> = (0..messages.len())
         .filter(|&i| is_valid_start(&messages[i]))
         .collect();
     let Some(&last_start) = starts.last() else {
-        return messages.to_vec();
+        return (messages.to_vec(), true);
     };
     // Walk from the newest valid boundary backwards until the tail fits.
     let mut chosen = last_start;
@@ -531,10 +566,12 @@ fn fit_history(messages: &[Message], budget: usize) -> Vec<Message> {
     let kept = &messages[chosen..];
     let total: usize = costs[chosen..].iter().sum();
     if total <= budget {
-        return kept.to_vec();
+        return (kept.to_vec(), true);
     }
     // Still too big (e.g. one giant tool result) — shrink tool_result payloads.
-    compact_tool_results(kept, budget)
+    let shrunk = compact_tool_results(kept, budget);
+    let fits = shrunk.iter().map(message_tokens).sum::<usize>() <= budget;
+    (shrunk, fits)
 }
 
 /// Caps oversized tool_result contents (oldest messages first, all at once)
@@ -611,10 +648,11 @@ async fn stream_step(
     thinking_budget: u32,
     cancel: &Arc<AtomicBool>,
 ) -> StreamOutcome {
-    // Trim older history so the request fits the configured context window,
-    // and tell the model when earlier turns were dropped.
-    let budget = context_budget(context_limit, max_tokens, &system);
-    let fit = fit_history(&messages, budget);
+    // Unified budget: system + tool schemas + output/thinking reserve come
+    // off the model's effective window first; history gets the remainder.
+    let budget = crate::context::budget(context_limit, max_tokens, thinking_budget, &system, &defs);
+    let hist_budget = budget.history.unwrap_or(1_000);
+    let (fit, fits) = fit_history(&messages, hist_budget);
     let dropped = messages.len().saturating_sub(fit.len());
     let system = if dropped > 0 && !messages.is_empty() {
         format!(
@@ -1567,21 +1605,40 @@ pub async fn run_turn(
             system.push_str(crate::router::SMART_ADDENDUM);
         }
 
-        // Auto-compaction: when the estimated prompt is close to the model's
-        // context window, summarize older history once per turn (dsh-style).
-        if !did_compact && session.messages.len() > 8 && settings.context_limit > 0 {
-            let est = estimate_tokens(&system) as u64
-                + session.messages.iter().map(|m| message_tokens(m) as u64).sum::<u64>();
-            let threshold = ((settings.context_limit.max(4000) as f64) * 0.8) as u64;
+        // Auto-compaction: when the estimated prompt is close to the MODEL's
+        // real window (min of settings and model caps), summarize older
+        // history once per turn. The threshold uses the unified history
+        // budget — tool schemas and output reserve count against it.
+        if !did_compact && session.messages.len() > 4 && context_limit > 0 {
+            let budget = crate::context::budget(
+                context_limit,
+                max_tokens,
+                thinking_budget,
+                &system,
+                &defs,
+            );
+            let est = budget.request_estimate(
+                session.messages.iter().map(|m| message_tokens(m)).sum(),
+            ) as u64;
+            let threshold = budget.compact_threshold();
             if est > threshold {
-                match crate::compact::compact_history(&mut session, &cfg, &model, 4).await
+                // keep the last 2 full turns, not 4 raw messages.
+                match crate::compact::compact_history(&mut session, &cfg, &model, 2).await
                 {
                     Ok(outcome) => {
                         did_compact = true;
                         session.updated_at = crate::models::now_rfc3339();
-                        let _ = store::save_session(&app, &session);
-                        emit(&app, "agent://message-complete", json!({ "session": sid, "message": outcome.summary_user.clone() }));
-                        emit(&app, "agent://message-complete", json!({ "session": sid, "message": outcome.ack.clone() }));
+                        // P0: a failed save must not be reported as success —
+                        // the next turn would reload the un-compacted history.
+                        match store::save_session(&app, &session) {
+                            Ok(()) => {
+                                emit(&app, "agent://message-complete", json!({ "session": sid, "message": outcome.summary_user.clone() }));
+                                emit(&app, "agent://message-complete", json!({ "session": sid, "message": outcome.ack.clone() }));
+                            }
+                            Err(e) => {
+                                emit(&app, "agent://error", json!({ "session": sid, "message": format!("compacted in memory but failed to persist: {e}") }));
+                            }
+                        }
                     }
                     Err(e) => {
                         emit(&app, "agent://error", json!({ "session": sid, "message": format!("auto-compact failed: {e}") }));
