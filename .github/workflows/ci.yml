@@ -50,7 +50,7 @@ jobs:
             echo "Failed commit: $(git log -1 --format=%s)"
             echo ""
             echo '```text'
-            cargo clippy --all-targets --keep-going 2>&1 | tail -200
+            (cargo clippy --all-targets --keep-going 2>&1 || true) | tail -200
             echo '```'
           } > body.md
           jq -n --arg t "CI errors @ ${GITHUB_SHA::7}" --rawfile b body.md \
