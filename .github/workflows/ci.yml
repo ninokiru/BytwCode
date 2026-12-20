@@ -82,7 +82,7 @@ jobs:
             echo ""
             echo 'Cargo test output:'
             echo '```text'
-            (cargo test 2>&1 || true) | grep -E "test .* ... |failures:|panicked at|assertion" | tail -60
+            (cargo test 2>&1 || true) | grep -A 3 -E "panicked at|assertion" | tail -80
             echo '```'
           } > body.md
           jq -n --arg t "CI errors @ ${GITHUB_SHA::7}" --rawfile b body.md \

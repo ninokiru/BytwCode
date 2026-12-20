@@ -369,7 +369,12 @@ mod bench_tests {
                 })
             });
             if budget <= 8_000 {
-                assert!(has_marker, "budget {budget}: payload must be truncated with a marker");
+                let total: usize = fit.iter().map(crate::agent::message_tokens).sum();
+                let ids: Vec<String> = fit.iter().map(|m| m.id.clone()).collect();
+                assert!(
+                    has_marker,
+                    "budget {budget}: no truncation marker (fit {total} tokens, kept {ids:?})"
+                );
             }
         }
     }
