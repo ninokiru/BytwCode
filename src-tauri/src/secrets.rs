@@ -21,7 +21,7 @@
 //!   password-derived, so no KDF is needed yet.
 
 #[cfg(windows)]
-use crate::AppHandle;
+use tauri::AppHandle;
 
 #[cfg(windows)]
 fn entry(account: &str) -> Option<keyring::Entry> {
@@ -53,7 +53,7 @@ mod dpapi {
                 .map_err(|e| format!("dpapi protect: {e}"))?;
             let slice = std::slice::from_raw_parts(out.pbData, out.cbData as usize);
             let encoded = base64::engine::general_purpose::STANDARD.encode(slice);
-            let _ = LocalFree(Some(HLOCAL(out.pbData as *mut _)));
+            let _ = LocalFree(HLOCAL(out.pbData as *mut _));
             Ok(format!("dpapi:{encoded}"))
         }
     }
@@ -76,7 +76,7 @@ mod dpapi {
                 out.cbData as usize,
             ))
             .to_string();
-            let _ = LocalFree(Some(HLOCAL(out.pbData as *mut _)));
+            let _ = LocalFree(HLOCAL(out.pbData as *mut _));
             Ok(s)
         }
     }
@@ -86,8 +86,8 @@ mod dpapi {
 
 #[cfg(windows)]
 mod vault {
-    use super::dpapi;
-    use crate::AppHandle;
+    use super::{dpapi, entry};
+    use tauri::AppHandle;
     use base64::Engine;
     use chacha20poly1305::aead::{Aead, KeyInit, Payload};
     use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
