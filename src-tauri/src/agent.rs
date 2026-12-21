@@ -1240,6 +1240,38 @@ async fn exec_tool_inner(
     if is_mcp {
         return crate::mcp::call_tool(&ctx.settings.mcp_servers, tname, tinput).await;
     }
+    if tname == "lsp_diagnostics" || tname == "lsp_definition" || tname == "lsp_references" {
+        let lsp_cfg = crate::project::lsp_servers_for(&ctx.cwd);
+        if lsp_cfg.is_empty() {
+            return Err(
+                "No language servers configured. Add lsp_servers to .bytwcode/config.json (e.g. \"rust\": {\"command\": \"rust-analyzer\"}) and make sure the server binary is installed."
+                    .to_string(),
+            );
+        }
+        let path = tinput.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let line = tinput.get("line").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+        let character = tinput.get("character").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
+        let op = tname.clone();
+        return tauri::async_runtime::spawn_blocking(move || match op.as_str() {
+            "lsp_diagnostics" => crate::lsp::diagnostics(
+                &ctx.state.lsp,
+                &ctx.cwd,
+                &lsp_cfg,
+                if path.is_empty() { None } else { Some(path) },
+            ),
+            "lsp_definition" => crate::lsp::definition(
+                &ctx.state.lsp,
+                &ctx.cwd,
+                &lsp_cfg,
+                path,
+                line,
+                character,
+            ),
+            _ => crate::lsp::references(&ctx.state.lsp, &ctx.cwd, &lsp_cfg, path, line, character),
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("lsp worker: {e}")));
+    }
     if tname == "semantic_search" {
         let query = tinput.get("query").and_then(|v| v.as_str()).unwrap_or("");
         let k = tinput.get("k").and_then(|v| v.as_u64()).unwrap_or(8).clamp(1, 20) as usize;

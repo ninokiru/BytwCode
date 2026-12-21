@@ -42,6 +42,15 @@ struct ProjectConfig {
     /// tool result as a note. Env: BYTW_TOOL, BYTW_TOOL_STATUS, BYTW_SESSION.
     #[serde(default)]
     post_tool_command: String,
+    /// Language servers for the LSP tools, keyed by language id
+    /// ("rust", "typescript", "python", …). See src-tauri/src/lsp.rs.
+    #[serde(default)]
+    lsp_servers: std::collections::HashMap<String, crate::lsp::LspServerCfg>,
+}
+
+/// LSP server configs for a project (empty map = LSP tools unavailable).
+pub fn lsp_servers_for(cwd: &str) -> std::collections::HashMap<String, crate::lsp::LspServerCfg> {
+    config(cwd).lsp_servers
 }
 
 /// A tool hook executed in the project root (best-effort, 10s timeout).

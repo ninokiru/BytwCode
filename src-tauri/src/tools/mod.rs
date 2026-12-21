@@ -262,6 +262,42 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
+            name: "lsp_diagnostics".into(),
+            description: "Get live compiler/linter diagnostics (errors, warnings) for a file from its language server — much faster than re-running the build. Requires a language server configured in .bytwcode/config.json (lsp_servers).".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "File to check. Omit for all files with published diagnostics." }
+                }
+            }),
+        },
+        ToolDef {
+            name: "lsp_definition".into(),
+            description: "Go to the exact definition of the symbol at a position (LSP) — precise across traits/impls/overloads where name search is ambiguous. Requires an LSP server configured.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "File containing the symbol usage" },
+                    "line": { "type": "integer", "description": "1-based line of the symbol" },
+                    "character": { "type": "integer", "description": "1-based column of the symbol" }
+                },
+                "required": ["path", "line", "character"]
+            }),
+        },
+        ToolDef {
+            name: "lsp_references".into(),
+            description: "Find every real usage of the symbol at a position via LSP (rename-safe: comments and same-name locals excluded). Requires an LSP server configured.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "File containing the symbol declaration" },
+                    "line": { "type": "integer", "description": "1-based line of the symbol" },
+                    "character": { "type": "integer", "description": "1-based column of the symbol" }
+                },
+                "required": ["path", "line", "character"]
+            }),
+        },
+        ToolDef {
             name: "semantic_search".into(),
             description: "Search the codebase by MEANING, not exact keywords. Ranks file chunks by relevance (embeddings when an embeddings model is configured on the default provider, BM25 keyword scoring otherwise). Use for 'where is X handled', 'find the code that does Y' questions. Returns file:line + snippet.".into(),
             parameters: json!({

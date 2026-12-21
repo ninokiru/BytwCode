@@ -4,6 +4,7 @@ mod agent;
 mod agents;
 mod capabilities;
 mod index;
+mod lsp;
 mod checkpoint;
 mod commands;
 mod orchestrator;
@@ -52,6 +53,8 @@ pub struct AppState {
     pub orchestrator: Mutex<HashMap<String, HashMap<String, crate::orchestrator::TaskState>>>,
     /// Integrated terminal PTY sessions, keyed by terminal id.
     pub terminals: crate::terminal::TerminalMap,
+    /// LSP language-server processes, keyed by language id.
+    pub lsp: Mutex<crate::lsp::LspManager>,
 }
 
 impl AppState {
@@ -67,6 +70,7 @@ impl AppState {
             jobs: std::sync::Arc::new(Mutex::new(HashMap::new())),
             orchestrator: Mutex::new(HashMap::new()),
             terminals: std::sync::Arc::new(Mutex::new(HashMap::new())),
+            lsp: Mutex::new(crate::lsp::LspManager::default()),
         }
     }
 }
@@ -129,6 +133,7 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<AppState>() {
                     crate::terminal::close_all(&state.terminals);
+                    crate::lsp::close_all(&state.lsp);
                 }
             }
         });
