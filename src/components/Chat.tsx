@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useStore, useT, showError, THINK_BUDGET, type ThinkLevel } from "../store";
 import { Mark } from "./Mark";
 import { Icon, type IconName } from "./Icon";
-import type { ImageAttachment, Message } from "../types";
+import type { CheckpointMeta, ImageAttachment, Message } from "../types";
 import { Markdown } from "./Markdown";
 import { MessageView, type ToolResults } from "./MessageView";
 import { ToolCardFromStream } from "./ToolCard";
@@ -499,6 +499,13 @@ export function Chat() {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
+  // "Restore to this turn": preview + apply checkpoint rollback per message.
+  const [restoreMsg, setRestoreMsg] = useState<Message | null>(null);
+  const openRestore = (m: Message) => {
+    if (!m.created_at) return;
+    setRestoreMsg(m);
+  };
+
   const results = useMemo(
     () => collectResults(data?.session.messages ?? []),
     [data?.session.messages],
@@ -629,6 +636,14 @@ export function Chat() {
 
   return (
     <div className="chat">
+      {restoreMsg && activeId && (
+        <RestoreDialog
+          session={activeId}
+          message={restoreMsg}
+          messages={visible}
+          onClose={() => setRestoreMsg(null)}
+        />
+      )}
       {interrupted && (
         <div className="resume-bar">
           <span className="resume-warn">
@@ -769,15 +784,25 @@ export function Chat() {
         }}
       >
         <div className="thread-col">
-          {visible.map((m) => {
+          {visible.map((m, i) => {
             const dimmed = q !== "" && !matchIds.includes(m.id);
+            const nextUser = visible.slice(i + 1).find((x) => x.role === "user");
+            const canRestore =
+              m.role === "user" &&
+              !busy &&
+              !!m.created_at &&
+              (!nextUser || !!nextUser.created_at);
             return (
               <div
                 key={m.id}
                 id={`msg-${m.id}`}
                 className={dimmed ? "msg-dimmed" : undefined}
               >
-                <MessageView message={m} results={results} />
+                <MessageView
+                  message={m}
+                  results={results}
+                  onRestore={canRestore ? () => openRestore(m) : undefined}
+                />
               </div>
             );
           })}
@@ -835,6 +860,121 @@ export function Chat() {
         </div>
       )}
       <Composer />
+    </div>
+  );
+}
+
+/**
+ * "Restore to this turn" — previews every checkpoint captured after the
+ * selected user message (i.e. everything the agent changed during that turn)
+ * and rolls them back newest-first on confirm. Backend: checkpoint.rs
+ * snapshots are pre-edit copies, so restoring the oldest checkpoint of the
+ * turn lands each file exactly at its pre-turn state.
+ */
+function RestoreDialog({
+  session,
+  message,
+  messages,
+  onClose,
+}: {
+  session: string;
+  message: Message;
+  messages: Message[];
+  onClose: () => void;
+}) {
+  const t = useT();
+  const [loading, setLoading] = useState(true);
+  const [cps, setCps] = useState<CheckpointMeta[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [doneCount, setDoneCount] = useState(0);
+
+  useEffect(() => {
+    invoke<CheckpointMeta[]>("list_checkpoints", { sessionId: session })
+      .then(setCps)
+      .catch((e) => showError(String(e)))
+      .finally(() => setLoading(false));
+  }, [session]);
+
+  // Checkpoints captured strictly after this message and before the next
+  // user message (= the turn that followed this prompt).
+  const turnEnd = (() => {
+    const idx = messages.findIndex((m) => m.id === message.id);
+    for (let i = idx + 1; i < messages.length; i++) {
+      if (messages[i].role === "user" && messages[i].created_at) {
+        return messages[i].created_at as string;
+      }
+    }
+    return "9999-12-31T23:59:59Z";
+  })();
+  const turnCps = cps
+    .filter((c) => c.created_at > (message.created_at ?? "") && c.created_at < turnEnd)
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : -1)); // newest first
+  const files = [
+    ...new Map(turnCps.flatMap((c) => c.paths).map((p) => [p.path, p])).values(),
+  ];
+
+  const restore = async () => {
+    if (!turnCps.length || busy) return;
+    setBusy(true);
+    let n = 0;
+    try {
+      for (const c of turnCps) {
+        await invoke("restore_checkpoint", { sessionId: session, id: c.id });
+        n += 1;
+        setDoneCount(n);
+      }
+    } catch (e) {
+      showError(String(e));
+    } finally {
+      setBusy(false);
+      onClose();
+    }
+  };
+
+  return (
+    <div className="overlay" onClick={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className="modal perm-modal">
+        <div className="modal-title">
+          <Icon name="restore" size={16} /> {t.restoreTitle}
+        </div>
+        <p className="perm-summary">{t.restoreSubtitle}</p>
+        {loading && <div className="update-hint">…</div>}
+        {!loading && turnCps.length === 0 && (
+          <div className="update-hint">{t.restoreNone}</div>
+        )}
+        {!loading && turnCps.length > 0 && (
+          <>
+            <div className="tool-label">
+              {t.restoreFilesLabel} ({files.length})
+            </div>
+            <div className="restore-file-list">
+              {files.map((f) => (
+                <div className="restore-file-row" key={f.path}>
+                  <Icon name={f.existed ? "camera" : "close"} size={12} />
+                  <code>{f.path}</code>
+                  <span className="restore-file-hint">
+                    {f.existed ? t.restoreRevert : t.restoreDelete}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {busy ? (
+              <div className="update-hint">
+                {t.restoreBusy} ({doneCount}/{turnCps.length})
+              </div>
+            ) : (
+              <div className="perm-actions">
+                <button type="button" className="ghost" onClick={onClose}>
+                  {t.cancel}
+                </button>
+                <button type="button" className="primary" onClick={() => void restore()}>
+                  <Icon name="restore" size={14} /> {t.restoreConfirm} ({turnCps.length})
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

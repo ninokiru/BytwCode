@@ -3,10 +3,19 @@ import type { Block, Message } from "../types";
 import { useT } from "../store";
 import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
+import { Icon } from "./Icon";
 
 export type ToolResults = Record<string, { output: string; isError: boolean }>;
 
-export function MessageView({ message, results }: { message: Message; results: ToolResults }) {
+export function MessageView({
+  message,
+  results,
+  onRestore,
+}: {
+  message: Message;
+  results: ToolResults;
+  onRestore?: () => void;
+}) {
   const t = useT();
 
   if (message.role === "user") {
@@ -20,19 +29,31 @@ export function MessageView({ message, results }: { message: Message; results: T
     if (!text && images.length === 0) return null;
     return (
       <div className="msg user">
-        <div className="user-bubble">
-          {text && <div className="user-text">{text}</div>}
-          {images.length > 0 && (
-            <div className="user-images">
-              {images.map((img, i) => (
-                <img
-                  key={i}
-                  className="msg-img"
-                  src={`data:${img.media_type};base64,${img.data}`}
-                  alt=""
-                />
-              ))}
-            </div>
+        <div className="user-bubble-wrap">
+          <div className="user-bubble">
+            {text && <div className="user-text">{text}</div>}
+            {images.length > 0 && (
+              <div className="user-images">
+                {images.map((img, i) => (
+                  <img
+                    key={i}
+                    className="msg-img"
+                    src={`data:${img.media_type};base64,${img.data}`}
+                    alt=""
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          {onRestore && (
+            <button
+              type="button"
+              className="msg-restore-btn"
+              title={t.restoreTurn}
+              onClick={onRestore}
+            >
+              <Icon name="restore" size={13} />
+            </button>
           )}
         </div>
       </div>

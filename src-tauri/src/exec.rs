@@ -148,15 +148,22 @@ async fn exec_tool_inner(
         // future is not Send (guards across awaits inside exec_tool), which
         // makes plain async spawns impossible — a blocking thread sidesteps
         // the Send bound entirely while the main turn stays responsive.
-        crate::orchestrator::register(
+        if let Err(e) = crate::orchestrator::register(
             &ctx.state.orchestrator,
             &ctx.sid,
             tid,
             tinput.get("description").and_then(|v| v.as_str()).unwrap_or("task"),
             tinput.get("subagent_type").and_then(|v| v.as_str()).unwrap_or("general"),
             &deps,
-        );
-        let task_ctx2 = ctx.clone();
+        ) {
+            return Err(e);
+        }
+        let mut task_ctx2 = ctx.clone();
+        // Per-task cancellation: task_cancel flips this token and the running
+        // subagent stops at the next model/tool boundary.
+        if let Some(token) = crate::orchestrator::cancel_token(&ctx.state.orchestrator, &ctx.sid, tid) {
+            task_ctx2.cancel = token;
+        }
         let task_id2 = tid.to_string();
         let task_input2 = tinput.clone();
         let deps2 = deps.clone();
@@ -241,13 +248,48 @@ async fn exec_tool_inner(
                     );
                     return Err(msg);
                 }
-                // Concurrency limit (8 GB RAM): max 2 running background
-                // subagents per session.
-                crate::orchestrator::wait_for_slot(&state2.orchestrator, &sid2, &task_id2, 2).await;
+                // Concurrency limit: max 2 running background subagents per
+                // session — a real semaphore, acquired with cancellation (a
+                // cancelled task never steals a slot on a timer).
+                let task_cancel_flag = ctx2.cancel.clone();
+                let permit = {
+                    let sem = crate::orchestrator::session_semaphore(&sid2);
+                    let mut acquired: Option<tokio::sync::OwnedSemaphorePermit> = None;
+                    loop {
+                        tokio::select! {
+                            p = sem.clone().acquire_owned() => {
+                                acquired = Some(p.map_err(|e| format!("worker semaphore: {e}"))?);
+                                break;
+                            }
+                            _ = tokio::time::sleep(std::time::Duration::from_millis(300)) => {
+                                if task_cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    match acquired {
+                        Some(p) => p,
+                        None => {
+                            let msg = "cancelled while waiting for a worker slot".to_string();
+                            crate::orchestrator::set_status(
+                                &state2.orchestrator,
+                                &sid2,
+                                &task_id2,
+                                "cancelled",
+                                Some(msg.clone()),
+                            );
+                            return Err(msg);
+                        }
+                    }
+                };
+                let _guard = permit; // released when the run ends (ok or fail)
                 // Retry policy: one automatic retry after a failure.
                 let mut outcome = Err(String::new());
                 for attempt in 1..=2 {
-                    if crate::orchestrator::is_cancelled(&state2.orchestrator, &sid2, &task_id2) {
+                    if crate::orchestrator::is_cancelled(&state2.orchestrator, &sid2, &task_id2)
+                        || task_cancel_flag.load(std::sync::atomic::Ordering::SeqCst)
+                    {
                         return Err("cancelled".to_string());
                     }
                     crate::orchestrator::set_status(

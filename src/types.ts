@@ -16,6 +16,7 @@ export interface Message {
   id: string;
   role: Role;
   blocks: Block[];
+  created_at?: string;
 }
 
 export interface TodoItem {
@@ -255,6 +256,7 @@ export interface UpdateCheck {
 export interface UpdateState {
   phase: UpdatePhase;
   version?: string;
+  tag?: string;
   currentVersion?: string;
   notes?: string;
   date?: string;

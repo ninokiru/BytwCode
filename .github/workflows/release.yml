@@ -208,11 +208,10 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=%VERSION% /DAppTag=%TAG% installer\bytwcode.iss'
 
-      # 4. Sign the installer with the minisign key (same key the Tauri
-      # updater used). Optional — when the secret is absent the update flow
-      # relies on SHA-256 alone.
+      # 4. Sign the installer with the minisign key. MANDATORY: the updater
+      # refuses any manifest without a valid signature, so a missing key must
+      # fail the release here, never ship unsigned.
       - name: Sign installer
-        if: env.SIGN_KEY != ''
         shell: bash
         env:
           SIGN_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -237,10 +236,8 @@ jobs:
           [ "$SIZE" -gt 5000000 ] || { echo "installer too small ($SIZE bytes)"; exit 1; }
           SHA=$(sha256sum "$SETUP" | cut -d' ' -f1)
           export SHA
-          SIG_B64=""
-          if [ -f "$SETUP.sig" ]; then
-            SIG_B64=$(base64 -w0 "$SETUP.sig")
-          fi
+          [ -f "$SETUP.sig" ] || { echo "signed installer missing ($SETUP.sig) — refusing to publish an unsigned release"; exit 1; }
+          SIG_B64=$(base64 -w0 "$SETUP.sig")
           export SIG_B64
           node -e '
             const fs = require("fs");

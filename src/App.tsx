@@ -7,7 +7,7 @@ import { PermissionModal } from "./components/PermissionModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { UsageModal } from "./components/UsageModal";
 import { QuestionModal } from "./components/QuestionModal";
-import { UpdateBanner } from "./components/UpdateUI";
+import { UpdateBanner, UpdateConfirmModal } from "./components/UpdateUI"
 import { Palette } from "./components/Palette";
 import { DiffDrawer } from "./components/DiffDrawer";
 import { AgentWorkspace } from "./components/AgentWorkspace";
@@ -124,6 +124,7 @@ export default function App() {
           onToggleTerminal={toggleTerminal}
         />
         <UpdateBanner />
+      <UpdateConfirmModal />
         <div className="chat-column">
           <Chat />
           {terminalOpen && (

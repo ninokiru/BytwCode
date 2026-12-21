@@ -1,0 +1,10 @@
+{
+  "name": "fix-sum-bug",
+  "prompt": "The test suite in this repository is failing. Run `node calc.test.js` to see the failure, then fix the bug in calc.js and re-run the tests until they pass. Finish by running `node verify.js sum` — it writes its verdict to the VERIFIED file. The task is complete only when VERIFIED contains ALL OK.",
+  "cwd": "fixture",
+  "timeout_secs": 600,
+  "expect": {
+    "files_exist": ["VERIFIED"],
+    "contains": [{ "path": "VERIFIED", "text": "ALL OK" }]
+  }
+}

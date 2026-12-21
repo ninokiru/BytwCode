@@ -5051,3 +5051,91 @@ button:disabled {
 .eval-name { font-weight: 600; min-width: 120px; }
 .eval-meta { color: var(--muted-foreground); }
 .eval-error { color: var(--muted-foreground); font-size: 11px; }
+
+/* ---- Restore-to-this-turn (chat) ------------------------------------- */
+.user-bubble-wrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+.msg-restore-btn {
+  opacity: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--ink-muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: opacity 0.12s ease;
+}
+.msg.user:hover .msg-restore-btn {
+  opacity: 1;
+}
+.msg-restore-btn:hover {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+.restore-file-list {
+  max-height: 240px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin: 8px 0 12px;
+}
+.restore-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.restore-file-row code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.restore-file-hint {
+  color: var(--ink-muted);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+/* ---- Update confirm ("what's new") ----------------------------------- */
+.update-confirm-notes {
+  max-height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 8px 0 12px;
+}
+.update-confirm-meta {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--ink-muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.update-confirm-tag {
+  font-family: var(--font-mono, monospace);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 6px;
+}

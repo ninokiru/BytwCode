@@ -1083,6 +1083,19 @@ fn default_eval_timeout() -> u64 {
     300
 }
 
+/// Resolves relative scenario cwd values against the scenarios folder — the
+/// fixed eval pack ships with relative paths so it works on any machine.
+fn resolve_scenario_cwds(folder: &str, scenarios: &mut [EvalScenario]) {
+    for sc in scenarios.iter_mut() {
+        if !sc.cwd.is_empty() && !std::path::Path::new(&sc.cwd).is_absolute() {
+            sc.cwd = std::path::Path::new(folder)
+                .join(&sc.cwd)
+                .to_string_lossy()
+                .to_string();
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct EvalResult {
     pub name: String,
@@ -1132,7 +1145,8 @@ pub async fn eval_run(
             }
         }
     }
-        scenarios.sort_by(|a, b| a.name.cmp(&b.name));
+    resolve_scenario_cwds(&folder, &mut scenarios);
+    scenarios.sort_by(|a, b| a.name.cmp(&b.name));
 
     run_scenarios(app, state, scenarios).await
 }
@@ -1157,6 +1171,7 @@ pub async fn eval_compare(
             scenarios.push(sc);
         }
     }
+    resolve_scenario_cwds(&folder, &mut scenarios);
     scenarios.sort_by(|a, b| a.name.cmp(&b.name));
 
     let mut out: std::collections::BTreeMap<String, Vec<EvalResult>> = Default::default();

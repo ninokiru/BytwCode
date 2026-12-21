@@ -136,6 +136,7 @@ interface Store {
   questionReq: QuestionRequest | null;
   respondQuestion: (answer: string) => void;
   settingsOpen: boolean;
+  updateConfirmOpen: boolean;
   terminalOpen: boolean;
   usageOpen: boolean;
   sidebarOpen: boolean;
@@ -197,6 +198,8 @@ interface Store {
   checkUpdate: () => Promise<void>;
   installUpdate: () => Promise<void>;
   openSettings: () => void;
+  openUpdateConfirm: () => void;
+  closeUpdateConfirm: () => void;
   toggleTerminal: () => void;
   openUsage: () => void;
   closeUsage: () => void;
@@ -250,6 +253,7 @@ export const useStore = create<Store>()((set, get) => ({
   permissionReq: null,
   questionReq: null,
   settingsOpen: false,
+  updateConfirmOpen: false,
   terminalOpen: false,
   usageOpen: false,
   sidebarOpen: detectSidebarOpen(),
@@ -903,6 +907,7 @@ export const useStore = create<Store>()((set, get) => ({
         update: {
           phase: "available",
           version: check.version,
+          tag: check.tag || undefined,
           currentVersion: check.currentVersion,
           notes: check.notes || undefined,
           date: check.pubDate || undefined,
@@ -937,6 +942,8 @@ export const useStore = create<Store>()((set, get) => ({
     }
   },
   openSettings: () => set({ settingsOpen: true }),
+  openUpdateConfirm: () => set({ updateConfirmOpen: true }),
+  closeUpdateConfirm: () => set({ updateConfirmOpen: false }),
   toggleTerminal: () => set((st) => ({ terminalOpen: !st.terminalOpen })),
   openUsage: () => set({ usageOpen: true }),
   closeUsage: () => set({ usageOpen: false }),

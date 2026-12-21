@@ -1,0 +1,6 @@
+{
+  "name": "bytwcode-eval-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CommonJS fixture — deliberately no \"type\": \"module\" so require() works"
+}

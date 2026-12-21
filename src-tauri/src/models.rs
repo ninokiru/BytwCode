@@ -42,11 +42,21 @@ pub struct Message {
     pub id: String,
     pub role: Role,
     pub blocks: Vec<Block>,
+    /// RFC3339 creation time — lets the UI map checkpoints to conversation
+    /// turns ("restore to this message"). Absent in sessions saved before
+    /// this field existed.
+    #[serde(default)]
+    pub created_at: Option<String>,
 }
 
 impl Message {
     pub fn new(role: Role, blocks: Vec<Block>) -> Self {
-        Message { id: uuid::Uuid::new_v4().to_string(), role, blocks }
+        Message {
+            id: uuid::Uuid::new_v4().to_string(),
+            role,
+            blocks,
+            created_at: Some(crate::models::now_rfc3339()),
+        }
     }
 
     pub fn text_of(&self) -> String {

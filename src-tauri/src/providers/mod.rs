@@ -99,6 +99,7 @@ fn strip_images(messages: &[Message]) -> Vec<Message> {
                 .filter(|b| !matches!(b, crate::models::Block::Image { .. }))
                 .cloned()
                 .collect(),
+            created_at: m.created_at.clone(),
         })
         .collect()
 }

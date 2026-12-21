@@ -55,6 +55,29 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **Orchestrator P0/P1 hardening** — dependencies must exist at register
+  time (missing dep = task rejected with guidance), wait_for reports
+  missing/failed/cancelled/timeout deps (a timed-out dependency can never
+  let the dependent task race ahead), real per-task cancellation tokens
+  (task_cancel stops the running subagent at the next model/tool boundary),
+  semaphore-based worker slots (2/session) acquired with cancellation,
+  cancelled counts as terminal in registry cleanup.
+- **Restore to this turn** — every user message in the chat now has a
+  hover action that previews exactly which files the agent changed during
+  that turn (created-this-turn files marked for deletion) and rolls them
+  back from pre-edit checkpoints newest-first. Messages now carry
+  created_at for checkpoint-to-turn mapping.
+- **Update confirm dialog** — the update banner and Settings panel now open
+  a "What's new" popup showing version, tag, date and the release notes
+  from latest.json before downloading.
+- **Fixed eval pack** — 5 behavioral scenarios (single-file bug fix,
+  fail-to-pass test, cross-file rename, impact_analysis-guided signature
+  change, new module) against a seeded CommonJS fixture repo; grading is
+  behavioral via verify.js writing VERIFIED (ALL OK), not text matching.
+  Relative scenario cwd resolves against the scenarios folder.
+- **Release signing is mandatory** — the sign step never skips and the
+  manifest generation fails without a signature, matching the updater's
+  reject-if-unsigned rule.
 - **Inno Setup installer** — replaced the Tauri NSIS + MSI bundles with a
   single per-user Inno Setup 6 installer (no UAC, optional PATH entry +
   Explorer context menu, WebView2 runtime auto-install, silent

@@ -1,0 +1,10 @@
+{
+  "name": "impact-analysis",
+  "prompt": "Change buildSummary in summary.js to accept a second boolean parameter `verbose`; when true, append \" (detailed)\" to the returned summary. BEFORE editing, run the impact_analysis tool on the symbol \"buildSummary\" to find every file that references it, read those call sites, and update all of them to pass the verbose flag through (see cli.js and report.js). Finish by running `node verify.js summary` — the task is complete only when the VERIFIED file contains ALL OK.",
+  "cwd": "fixture",
+  "timeout_secs": 600,
+  "expect": {
+    "files_exist": ["VERIFIED"],
+    "contains": [{ "path": "VERIFIED", "text": "ALL OK" }]
+  }
+}

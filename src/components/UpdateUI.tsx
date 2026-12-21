@@ -7,7 +7,7 @@ import { Icon } from "./Icon";
 export function UpdateBanner() {
   const t = useT();
   const update = useStore((s) => s.update);
-  const installUpdate = useStore((s) => s.installUpdate);
+  const openUpdateConfirm = useStore((s) => s.openUpdateConfirm);
   const [dismissed, setDismissed] = useState<string | null>(null);
 
   if (update.phase === "available") {
@@ -19,7 +19,7 @@ export function UpdateBanner() {
           {t.updateAvailable}
           {update.version ? ` · v${update.version}` : ""}
         </span>
-        <button type="button" className="update-btn" onClick={() => void installUpdate()}>
+        <button type="button" className="update-btn" onClick={openUpdateConfirm}>
           {t.updateNow}
         </button>
         <button
@@ -61,12 +61,59 @@ export function UpdateBanner() {
   return null;
 }
 
+/** Confirmation popup: shows version, tag and "what's new" before downloading. */
+export function UpdateConfirmModal() {
+  const t = useT();
+  const open = useStore((s) => s.updateConfirmOpen);
+  const close = useStore((s) => s.closeUpdateConfirm);
+  const installUpdate = useStore((s) => s.installUpdate);
+  const update = useStore((s) => s.update);
+  if (!open || update.phase !== "available") return null;
+
+  return (
+    <div className="overlay" onClick={(e) => e.target === e.currentTarget && close()}>
+      <div className="modal perm-modal">
+        <div className="modal-title">
+          <Icon name="sparkles" size={16} /> {t.updateWhatsNew}
+        </div>
+        <div className="update-confirm-meta">
+          <span>
+            {update.currentVersion ? `v${update.currentVersion} → ` : ""}v{update.version}
+          </span>
+          {update.tag && <span className="update-confirm-tag">{update.tag}</span>}
+          {update.date && <span>{update.date.slice(0, 10)}</span>}
+        </div>
+        {update.notes ? (
+          <pre className="update-confirm-notes">{update.notes}</pre>
+        ) : (
+          <div className="update-hint">{t.updateNotes}</div>
+        )}
+        <div className="perm-actions">
+          <button type="button" className="ghost" onClick={close}>
+            {t.cancel}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              close();
+              void installUpdate();
+            }}
+          >
+            {t.updateInstallConfirm}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Settings modal section: check / download / install the signed update. */
 export function UpdatePanel() {
   const t = useT();
   const update = useStore((s) => s.update);
   const checkUpdate = useStore((s) => s.checkUpdate);
-  const installUpdate = useStore((s) => s.installUpdate);
+  const openUpdateConfirm = useStore((s) => s.openUpdateConfirm);
 
   const busy =
     update.phase === "checking" || update.phase === "downloading" || update.phase === "ready";
@@ -78,7 +125,7 @@ export function UpdatePanel() {
           {update.phase === "checking" ? t.updateChecking : t.checkUpdate}
         </button>
         {update.phase === "available" && (
-          <button type="button" className="primary" onClick={() => void installUpdate()}>
+          <button type="button" className="primary" onClick={openUpdateConfirm}>
             {t.updateNow}
             {update.version ? ` v${update.version}` : ""}
           </button>
@@ -92,8 +139,9 @@ export function UpdatePanel() {
       {update.phase === "available" && (
         <div className="update-block">
           <div className="update-hint">
-            {t.updateAvailable}: v{update.version}
+            {t.updateWhatsNew}: v{update.version}
             {update.currentVersion ? ` (current v${update.currentVersion})` : ""}
+            {update.tag ? ` · ${update.tag}` : ""}
           </div>
           {update.notes && (
             <>

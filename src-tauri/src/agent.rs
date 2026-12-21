@@ -163,7 +163,7 @@ fn clamp_oversized(messages: &[Message], max_block_chars: usize) -> Vec<Message>
                     other => other.clone(),
                 })
                 .collect();
-            Message { id: m.id.clone(), role: m.role, blocks }
+            Message { id: m.id.clone(), role: m.role, blocks, created_at: m.created_at.clone() }
         })
         .collect()
 }
@@ -319,7 +319,7 @@ fn compact_tool_results(messages: &[Message], budget: usize) -> Vec<Message> {
                     other => other.clone(),
                 })
                 .collect();
-            out.push(Message { id: m.id.clone(), role: m.role, blocks });
+            out.push(Message { id: m.id.clone(), role: m.role, blocks, created_at: m.created_at.clone() });
         }
         let total: usize = out.iter().map(message_tokens).sum();
         if total <= budget || cap <= 400 {
