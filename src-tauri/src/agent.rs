@@ -1051,7 +1051,7 @@ async fn exec_tool(
                     crate::orchestrator::set_status(
                         &state3.orchestrator,
                         &sid3,
-                        &task_id2,
+                        &task_id,
                         "done",
                         Some(rep),
                     );
@@ -1060,7 +1060,7 @@ async fn exec_tool(
                     crate::orchestrator::set_status(
                         &state3.orchestrator,
                         &sid3,
-                        &task_id2,
+                        &task_id,
                         "failed",
                         Some(e),
                     );
