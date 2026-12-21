@@ -55,6 +55,11 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **First Inno release fixes** — ship Vietnamese.isl in installer assets
+  (choco Inno Setup lacks unofficial translations), InitializeSetup returns
+  Boolean per Inno 6 prototype, tauri signer receives the base64 key body
+  (not a path), and the updater peels nested base64 layers from the
+  signature field before minisign verification.
 - **Orchestrator P0/P1 hardening** — dependencies must exist at register
   time (missing dep = task rejected with guidance), wait_for reports
   missing/failed/cancelled/timeout deps (a timed-out dependency can never

@@ -305,14 +305,31 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// minisign verification: the manifest `sig` field is base64 of the whole
-/// `.sig` file (same encoding the Tauri updater used).
-fn verify_signature(sig_b64: &str, file_bytes: &[u8]) -> Result<(), String> {
-    use minisign_verify::{PublicKey, Signature};
-    let sig_text = String::from_utf8(
+/// minisign verification: the manifest `sig` field is base64 of the `.sig`
+/// file, and Tauri's signer writes the `.sig` file itself as base64 of the
+/// minisign box — so the box may be wrapped in one (or more) base64 layers.
+/// Peel until we see the "untrusted comment" header of the actual box.
+fn peel_to_signature_box(sig_b64: &str) -> Result<String, String> {
+    let mut text = String::from_utf8(
         base64_decode(sig_b64).ok_or_else(|| "signature is not valid base64".to_string())?,
     )
     .map_err(|_| "signature content is not UTF-8".to_string())?;
+    for _ in 0..3 {
+        if text.trim_start().starts_with("untrusted comment") {
+            return Ok(text);
+        }
+        let next = base64_decode(text.trim()).and_then(|b| String::from_utf8(b).ok());
+        match next {
+            Some(t) => text = t,
+            None => break,
+        }
+    }
+    Ok(text)
+}
+
+fn verify_signature(sig_b64: &str, file_bytes: &[u8]) -> Result<(), String> {
+    use minisign_verify::{PublicKey, Signature};
+    let sig_text = peel_to_signature_box(sig_b64)?;
     let key_text = String::from_utf8(
         base64_decode(SIGN_PUBKEY_FILE).ok_or_else(|| "embedded pubkey corrupt".to_string())?,
     )
