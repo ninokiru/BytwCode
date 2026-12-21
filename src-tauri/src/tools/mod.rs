@@ -304,7 +304,7 @@ pub fn web_search_def() -> ToolDef {
 pub fn definitions_for(def: &crate::agents::AgentDef) -> Vec<ToolDef> {
     definitions()
         .into_iter()
-        .filter(|t| def.tools.iter().any(|a| *a == &t.name))
+        .filter(|t| def.tools.iter().any(|a| *a == t.name))
         .collect()
 }
 
@@ -422,7 +422,7 @@ mod integration_tests {
     }
 
     async fn run(name: &str, input: Value, cwd: &std::path::Path) -> Result<String, String> {
-        execute(name, &input, cwd.to_str().unwrap(), true).await
+        execute(name, &input, cwd.to_str().unwrap(), true, "off").await
     }
 
     #[tokio::test]

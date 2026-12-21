@@ -1798,7 +1798,7 @@ pub async fn run_turn(
                 .take(6)
                 .map(|m| message_tokens(m))
                 .sum();
-            let freed = est.saturating_sub(kept_est);
+            let freed = est.saturating_sub(kept_est as u64);
             if est > threshold && freed as f64 >= context_limit as f64 * 0.1 {
                 // keep the last 2 full turns, not 4 raw messages.
                 match crate::compact::compact_history(&mut session, &cfg, &model, 2, context_limit).await
