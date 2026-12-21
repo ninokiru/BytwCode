@@ -1137,7 +1137,7 @@ async fn exec_tool(
                             }
                             None => String::new(),
                         };
-                        Some(format!("{rep}{merge_note}"))
+                        Ok(Some(format!("{rep}{merge_note}")))
                     }
                     Err(e) => {
                         if worktree.is_some() {
