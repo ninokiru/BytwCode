@@ -1030,7 +1030,9 @@ async fn exec_tool(
         let task_input = tinput.clone();
         let deps2 = deps.clone();
         let sid2 = ctx.sid.clone();
+        let sid3 = sid2.clone();
         let state2 = ctx.state.clone();
+        let state3 = state2.clone();
         tauri::async_runtime::spawn(async move {
             let report = tauri::async_runtime::spawn_blocking(move || {
                 tauri::async_runtime::block_on(Box::pin(async move {
@@ -1073,8 +1075,8 @@ async fn exec_tool(
             match report {
                 Ok(rep) => {
                     crate::orchestrator::set_status(
-                        &state2.orchestrator,
-                        &sid2,
+                        &state3.orchestrator,
+                        &sid3,
                         &task_id,
                         "done",
                         Some(rep),
@@ -1082,8 +1084,8 @@ async fn exec_tool(
                 }
                 Err(e) => {
                     crate::orchestrator::set_status(
-                        &state2.orchestrator,
-                        &sid2,
+                        &state3.orchestrator,
+                        &sid3,
                         &task_id,
                         "failed",
                         Some(e),
