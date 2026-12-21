@@ -1137,6 +1137,7 @@ pub async fn eval_run(
     run_scenarios(app, state, scenarios).await
 }
 
+#[tauri::command]
 pub async fn eval_compare(
     app: AppHandle,
     state: S<'_>,
