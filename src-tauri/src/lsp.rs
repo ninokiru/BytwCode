@@ -366,7 +366,7 @@ fn render_diags(path: &str, list: &[Diag]) -> String {
 /// `lsp_diagnostics { path? }` — diagnostics for one file (after a fresh
 /// didOpen) or for every file a server has published so far.
 pub fn diagnostics(
-    mgr: &LspManager,
+    mgr: &Mutex<LspManager>,
     cwd: &str,
     servers_cfg: &HashMap<String, LspServerCfg>,
     path: Option<String>,
@@ -375,7 +375,7 @@ pub fn diagnostics(
         Some(p) => {
             let full = std::fs::canonicalize(&p)
                 .unwrap_or_else(|_| std::path::PathBuf::from(&p));
-            let (server, lang, lang_id) = mgr.server_for(cwd, &full, servers_cfg)?;
+            let (server, lang, lang_id) = mgr.lock().unwrap().server_for(cwd, &full, servers_cfg)?;
             did_open(&server, &full, &lang_id)?;
             std::thread::sleep(std::time::Duration::from_millis(700));
             let uri = path_to_uri(&full);
@@ -385,6 +385,8 @@ pub fn diagnostics(
         }
         None => {
             let map: HashMap<String, Vec<Diag>> = mgr
+                .lock()
+                .unwrap()
                 .servers
                 .lock()
                 .unwrap()
@@ -446,7 +448,7 @@ fn goto_request(
 ) -> Result<String, String> {
     let full = std::fs::canonicalize(&path)
         .unwrap_or_else(|_| std::path::PathBuf::from(&path));
-    let (server, lang, lang_id) = mgr.server_for(cwd, &full, servers_cfg)?;
+    let (server, lang, lang_id) = mgr.lock().unwrap().server_for(cwd, &full, servers_cfg)?;
     did_open(&server, &full, &lang_id)?;
     let id = server.next_id();
     let result = server.request(id, method, position_args(&full, line, character))?;
@@ -455,7 +457,7 @@ fn goto_request(
 
 /// `lsp_definition { path, line, character }` — 1-based.
 pub fn definition(
-    mgr: &LspManager,
+    mgr: &Mutex<LspManager>,
     cwd: &str,
     servers_cfg: &HashMap<String, LspServerCfg>,
     path: String,
@@ -467,7 +469,7 @@ pub fn definition(
 
 /// `lsp_references { path, line, character }`.
 pub fn references(
-    mgr: &LspManager,
+    mgr: &Mutex<LspManager>,
     cwd: &str,
     servers_cfg: &HashMap<String, LspServerCfg>,
     path: String,
