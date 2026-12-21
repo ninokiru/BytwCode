@@ -148,3 +148,34 @@ pub fn list_json(reg: &Mutex<Registry>, session: &str) -> Value {
         .collect();
     json!({ "tasks": items })
 }
+
+/// Concurrency limit: waits until fewer than `max_running` tasks are in the
+/// "running" state for this session (8 GB RAM machines — many subagents are
+/// NOT more throughput, just more memory).
+pub async fn wait_for_slot(
+    reg: &Mutex<Registry>,
+    session: &str,
+    self_id: &str,
+    max_running: usize,
+) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+    loop {
+        let running = reg
+            .lock()
+            .unwrap()
+            .get(session)
+            .map(|m| {
+                m.iter()
+                    .filter(|(id, s)| *id != self_id && s.status == "running")
+                    .count()
+            })
+            .unwrap_or(0);
+        if running < max_running {
+            return;
+        }
+        if std::time::Instant::now() > deadline {
+            return; // never hang the worker forever
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+}

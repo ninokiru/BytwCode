@@ -55,6 +55,13 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **Phase-1 reliability hardening** — eval scenarios run in isolated git
+  worktrees (never the real project), require a repo, cleanup errors are
+  reported; worktree ops refuse dirty trees and report cleanup failures;
+  LSP restarts crashed servers + Windows URI fix; auto-review is scoped to
+  files touched this turn, bounded at 2 rounds, notes when no verification
+  pipeline is configured; tool hooks; background subagents capped at 2
+  concurrent per session (8 GB RAM friendly).
 - **Evaluation harness** — Settings → Diagnostics: point at a folder of
   `*.json` scenarios (`name, prompt, cwd, timeout_secs, model, expect:
   files_exist / contains`), run them through real sessions, and get a

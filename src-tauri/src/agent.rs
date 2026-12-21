@@ -1146,6 +1146,9 @@ async fn exec_tool_inner(
                     );
                     return Err(msg);
                 }
+                // Concurrency limit (8 GB RAM): max 2 running background
+                // subagents per session.
+                crate::orchestrator::wait_for_slot(&state2.orchestrator, &sid2, &task_id2, 2).await;
                 crate::orchestrator::set_status(
                     &state2.orchestrator,
                     &sid2,
@@ -1995,8 +1998,11 @@ pub async fn run_turn(
     let mut turn_cost: f64 = 0.0;
     // Consecutive auto-check rounds that failed in this turn (bounded).
     let mut check_rounds = 0u32;
-    // Auto-review pass runs at most once per turn.
-    let mut review_done = false;
+    // Auto-review pass: bounded rounds (findings → fix → re-review).
+    let mut review_rounds = 0u32;
+    let review_max_rounds = 2u32;
+    // Files touched by THIS turn (for turn-scoped review).
+    let mut edited_paths: Vec<std::path::PathBuf> = Vec::new();
     // Reliability layer: model-step cap + identical-tool-call loop guard.
     let max_steps = settings.max_steps.max(10);
     let max_repeats = settings.max_tool_repeats.max(1);
@@ -2467,6 +2473,11 @@ pub async fn run_turn(
                             checkpoint_error = Some(e);
                         }
                     }
+                    for p in &mutation_paths {
+                        if !edited_paths.contains(p) {
+                            edited_paths.push(p.clone());
+                        }
+                    }
                     if let Some(content) = checkpoint_error {
                         Err(content)
                     } else if let Err(je) =
@@ -2711,9 +2722,27 @@ pub async fn run_turn(
         // Verification Engine: auto-review pass (bounded, once per turn).
         // After edits passed the checks, a reviewer subagent inspects the
         // diff; blocking findings are fed back so the agent fixes them.
-        if settings.auto_review && edited && !was_cancelled && !review_done {
-            review_done = true;
-            let diff = crate::git::diff(&cwd, false).unwrap_or_default();
+        if settings.auto_review && edited && !was_cancelled && review_rounds < review_max_rounds {
+            review_rounds += 1;
+            if crate::project::verification_steps(&cwd).is_empty() {
+                if let Some(Block::ToolResult { content, .. }) = results.last_mut() {
+                    content.push_str(
+                        "
+
+[verify] No verification pipeline is configured — set check_command or verification_commands in .bytwcode/config.json so edits are actually tested.",
+                    );
+                }
+            }
+            // Scope the review to files THIS turn actually touched — the raw
+            // `git diff` would also include the user's own uncommitted work.
+            let touched: Vec<String> = edited_paths
+                .iter()
+                .map(|p| p.to_string_lossy().to_string())
+                .collect();
+            if touched.is_empty() {
+                // nothing tracked as edited — skip the review pass
+            } else {
+            let diff = crate::git::diff_files(&cwd, &touched).unwrap_or_default();
             if !diff.trim().is_empty() {
                 let prompt = format!(
                     "Review the changes made in this turn. Report ONLY blocking issues (correctness bugs, regressions, security problems) with file:line references. If there are none, reply with exactly NO_BLOCKING_ISSUES.
@@ -2758,8 +2787,10 @@ pub async fn run_turn(
                             content.push_str(&format!(
                                 "
 
-[auto-review] Reviewer found blocking issues:
+[auto-review round {}/{}] Reviewer found blocking issues:
 {}",
+                                review_rounds,
+                                review_max_rounds,
                                 tools::truncate_chars(&text, 2_000)
                             ));
                         } else {
@@ -2769,8 +2800,10 @@ pub async fn run_turn(
                             session.messages.push(Message::new(
                                 Role::User,
                                 vec![Block::text(format!(
-                                    "[auto-review] Reviewer found blocking issues in your changes:
+                                    "[auto-review round {}/{}] Reviewer found blocking issues in your changes:
 {}",
+                                    review_rounds,
+                                    review_max_rounds,
                                     tools::truncate_chars(&text, 2_000)
                                 ))],
                             ));
@@ -2780,6 +2813,15 @@ pub async fn run_turn(
                     }
                     _ => {}
                 }
+            } else if review_rounds >= review_max_rounds {
+                if let Some(Block::ToolResult { content, .. }) = results.last_mut() {
+                    content.push_str(&format!(
+                        "
+
+[auto-review] Stopped after {review_max_rounds} review rounds — remaining findings are noted above."
+                    ));
+                }
+            }
             }
         }
 

@@ -74,9 +74,15 @@ pub fn path_to_uri(path: &std::path::Path) -> String {
 }
 
 pub fn uri_to_path(uri: &str) -> String {
-    uri.strip_prefix("file://")
-        .unwrap_or(uri)
-        .replace('/', "\\")
+    let p = uri.strip_prefix("file://").unwrap_or(uri);
+    // Windows URIs are file:///C:/... — the leading "/" belongs to the URI
+    // scheme, not the path ("C:..." is invalid).
+    let p = if p.len() >= 3 && p.starts_with('/') && p.as_bytes()[2] == b':' {
+        &p[1..]
+    } else {
+        p
+    };
+    p.replace('/', "\\")
 }
 
 // ---------- diagnostics model ----------
@@ -312,8 +318,23 @@ impl LspManager {
         let Some(lang) = ext_language(&ext) else {
             return Err(format!("no language server mapping for .{ext} files"));
         };
-        if let Some(s) = self.servers.lock().unwrap().get(lang) {
-            return Ok((s.clone(), lang.to_string(), language_id(&ext).to_string()));
+        {
+            let mut servers = self.servers.lock().unwrap();
+            if let Some(s) = servers.get(lang) {
+                // Restart a crashed/exited server instead of failing forever.
+                let dead = s
+                    .child
+                    .lock()
+                    .unwrap()
+                    .try_wait()
+                    .map(|st| st.is_some())
+                    .unwrap_or(false);
+                if !dead {
+                    return Ok((s.clone(), lang.to_string(), language_id(&ext).to_string()));
+                }
+                eprintln!("[lsp] server '{lang}' has exited — restarting");
+                servers.remove(lang);
+            }
         }
         let Some(cfg) = servers_cfg.get(lang) else {
             return Err(format!(

@@ -1137,8 +1137,33 @@ pub async fn eval_run(
             err = Some("invalid scenario file (bad json or empty prompt)".to_string());
         }
 
+        // Workspace isolation: the agent must NEVER edit the user's real
+        // project during an eval. Each scenario runs in its own git worktree
+        // (branch bytw/eval-<name>), which is removed after verification.
+        let mut eval_cwd = sc.cwd.clone();
+        let mut eval_wt: Option<String> = None;
+        if err.is_none() {
+            if !crate::git::is_repo(&sc.cwd) {
+                err = Some(
+                    "eval scenarios require a git repository for workspace isolation (agent edits must not touch the real project)"
+                        .to_string(),
+                );
+            } else {
+                let wt_name = format!("eval-{}", sc.name.chars().map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' { ch.to_ascii_lowercase() } else { '-' }).collect::<String>());
+                match crate::git::worktree_add(&sc.cwd, &wt_name) {
+                    Ok(_) => {
+                        eval_wt = Some(wt_name.clone());
+                        eval_cwd = crate::git::worktree_path(&sc.cwd, &wt_name)
+                            .to_string_lossy()
+                            .to_string();
+                    }
+                    Err(e) => err = Some(format!("worktree create: {e}")),
+                }
+            }
+        }
+
         let sid = if err.is_none() {
-            match create_session(app.clone(), Some(sc.cwd.clone())).await {
+            match create_session(app.clone(), Some(eval_cwd.clone())).await {
                 Ok(s) => {
                     let sid = s.id.clone();
                     // hide eval sessions from the sidebar
@@ -1227,10 +1252,10 @@ pub async fn eval_run(
 
         // P1: assertion paths must stay inside the scenario cwd (no traversal)
         if err.is_none() {
-            let cwd_canon = std::fs::canonicalize(&sc.cwd)
-                .unwrap_or_else(|_| std::path::PathBuf::from(&sc.cwd));
+            let cwd_canon = std::fs::canonicalize(&eval_cwd)
+                .unwrap_or_else(|_| std::path::PathBuf::from(&eval_cwd));
             let inside = |rel: &str| -> bool {
-                let joined = std::path::Path::new(&sc.cwd).join(rel);
+                let joined = std::path::Path::new(&eval_cwd).join(rel);
                 let canon = std::fs::canonicalize(&joined)
                     .unwrap_or_else(|_| joined.clone());
                 canon.starts_with(&cwd_canon)
@@ -1240,7 +1265,7 @@ pub async fn eval_run(
                     err = Some(format!("expected file path escapes cwd: {f}"));
                     break;
                 }
-                if !std::path::Path::new(&sc.cwd).join(f).exists() {
+                if !std::path::Path::new(&eval_cwd).join(f).exists() {
                     err = Some(format!("expected file missing: {f}"));
                     break;
                 }
@@ -1251,7 +1276,7 @@ pub async fn eval_run(
                         err = Some(format!("contains path escapes cwd: {}", c.path));
                         break;
                     }
-                    let path = std::path::Path::new(&sc.cwd).join(&c.path);
+                    let path = std::path::Path::new(&eval_cwd).join(&c.path);
                     match std::fs::read_to_string(&path) {
                         Ok(text) if text.contains(&c.text) => {}
                         Ok(_) => {
@@ -1275,6 +1300,15 @@ pub async fn eval_run(
         if let Err(e) = delete_session(app.clone(), sid).await {
             if err.is_none() {
                 err = Some(format!("cleanup: delete session failed: {e}"));
+            }
+        }
+        // Remove the eval worktree (regardless of pass/fail — the diff was
+        // already captured in the report). Cleanup errors are REPORTED.
+        if let Some(wt_name) = &eval_wt {
+            if let Err(e) = crate::git::worktree_remove(&sc.cwd, wt_name) {
+                if err.is_none() {
+                    err = Some(format!("cleanup: worktree remove failed: {e}"));
+                }
             }
         }
         results.push(EvalResult {

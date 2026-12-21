@@ -100,8 +100,24 @@ pub fn worktree_path(cwd: &str, name: &str) -> std::path::PathBuf {
     worktree_root(cwd).join(name)
 }
 
+/// True when the working tree has uncommitted changes (staged, unstaged or
+/// untracked) — merging an isolated branch on top of that is unsafe.
+pub fn worktree_dirty(cwd: &str) -> bool {
+    !run(cwd, &["status", "--porcelain"])
+        .unwrap_or_default()
+        .trim()
+        .is_empty()
+}
+
 /// Creates a worktree + branch `bytw/<name>` from the current HEAD.
+/// Refuses on a dirty working tree — the merge-back would clobber local work.
 pub fn worktree_add(cwd: &str, name: &str) -> Result<String, String> {
+    if worktree_dirty(cwd) {
+        return Err(
+            "Working tree has uncommitted changes — commit or stash first, then retry (worktree merge-back would otherwise risk clobbering them)."
+                .to_string(),
+        );
+    }
     let dir = worktree_path(cwd, name);
     if dir.exists() {
         return Err(format!(
@@ -129,25 +145,60 @@ pub fn worktree_add(cwd: &str, name: &str) -> Result<String, String> {
 }
 
 /// Merges `bytw/<name>` back into the current branch. Returns merge output
-/// (or the conflict text so the agent can resolve it).
+/// (or the conflict file list so the agent can resolve it).
 pub fn worktree_merge(cwd: &str, name: &str) -> Result<String, String> {
-    run(cwd, &["merge", &format!("bytw/{name}"), "--no-edit", "-m", &format!("Merge worktree '{name}'")])
-}
-
-/// Removes the worktree + its branch (after a successful merge).
-pub fn worktree_remove(cwd: &str, name: &str) -> Result<String, String> {
-    let dir = worktree_path(cwd, name);
-    let mut out = String::new();
-    if dir.exists() {
-        let dir_s = dir.to_string_lossy().to_string();
-        out.push_str(
-            &run(cwd, &["worktree", "remove", "--force", &dir_s]).unwrap_or_default(),
+    if worktree_dirty(cwd) {
+        return Err(
+            "Working tree has uncommitted changes — the merge was not attempted."
+                .to_string(),
         );
     }
-    out.push_str(
-        &run(cwd, &["branch", "-D", &format!("bytw/{name}")]).unwrap_or_default(),
+    let result = run(
+        cwd,
+        &["merge", &format!("bytw/{name}"), "--no-edit", "-m", &format!("Merge worktree '{name}'")],
     );
-    Ok(out)
+    if result.is_err() && merge_has_conflicts(cwd) {
+        let files = run(cwd, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
+        return Err(format!(
+            "Merge conflicts in:
+{files}
+Resolve with 'git add' + 'git commit', or 'git merge --abort' to undo."
+        ));
+    }
+    result
+}
+
+/// Removes the worktree + its branch. Errors are REPORTED (combined) —
+/// a silent failure here would leave orphaned worktrees/branches behind.
+pub fn worktree_remove(cwd: &str, name: &str) -> Result<String, String> {
+    let dir = worktree_path(cwd, name);
+    let mut errors: Vec<String> = Vec::new();
+    if dir.exists() {
+        let dir_s = dir.to_string_lossy().to_string();
+        if let Err(e) = run(cwd, &["worktree", "remove", "--force", &dir_s]) {
+            errors.push(format!("worktree remove: {e}"));
+        }
+    }
+    if let Err(e) = run(cwd, &["branch", "-D", &format!("bytw/{name}")]) {
+        errors.push(format!("branch delete: {e}"));
+    }
+    if errors.is_empty() {
+        Ok("cleaned".to_string())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
+/// Working-tree diff restricted to specific files (turn-scoped review).
+pub fn diff_files(cwd: &str, files: &[String]) -> Result<String, String> {
+    if files.is_empty() {
+        return Ok(String::new());
+    }
+    let mut args = vec!["diff", "--"];
+    for f in files {
+        args.push(f);
+    }
+    run(cwd, &args)
 }
 
 /// True when the merge of `bytw/<name>` left unresolved conflicts.
