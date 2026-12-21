@@ -58,7 +58,7 @@ pub fn register(
     subagent_type: &str,
     depends_on: &[String],
 ) {
-    let r = reg.lock().unwrap();
+    let mut r = reg.lock().unwrap();
     r.entry(session.to_string())
         .or_default()
         .insert(id.to_string(), TaskState {

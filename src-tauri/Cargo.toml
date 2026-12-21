@@ -40,7 +40,7 @@ keyring = { version = "3", default-features = false, features = ["windows-native
 base64 = "0.22"
 chacha20poly1305 = { version = "0.10", features = ["std"] }
 getrandom = "0.2"
-windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_JobObjects"] }
 
 [profile.release]
 codegen-units = 1
