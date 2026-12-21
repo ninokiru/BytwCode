@@ -1251,23 +1251,25 @@ async fn exec_tool_inner(
         let path = tinput.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let line = tinput.get("line").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
         let character = tinput.get("character").and_then(|v| v.as_u64()).unwrap_or(1) as usize;
-        let op = tname.clone();
+        let op = tname.to_string();
+        let lsp_state = ctx.state.clone();
+        let lsp_cwd = ctx.cwd.clone();
         return tauri::async_runtime::spawn_blocking(move || match op.as_str() {
             "lsp_diagnostics" => crate::lsp::diagnostics(
-                &ctx.state.lsp,
-                &ctx.cwd,
+                &lsp_state.lsp,
+                &lsp_cwd,
                 &lsp_cfg,
                 if path.is_empty() { None } else { Some(path) },
             ),
             "lsp_definition" => crate::lsp::definition(
-                &ctx.state.lsp,
-                &ctx.cwd,
+                &lsp_state.lsp,
+                &lsp_cwd,
                 &lsp_cfg,
                 path,
                 line,
                 character,
             ),
-            _ => crate::lsp::references(&ctx.state.lsp, &ctx.cwd, &lsp_cfg, path, line, character),
+            _ => crate::lsp::references(&lsp_state.lsp, &lsp_cwd, &lsp_cfg, path, line, character),
         })
         .await
         .unwrap_or_else(|e| Err(format!("lsp worker: {e}")));

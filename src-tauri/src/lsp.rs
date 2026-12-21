@@ -371,11 +371,12 @@ pub fn diagnostics(
     servers_cfg: &HashMap<String, LspServerCfg>,
     path: Option<String>,
 ) -> Result<String, String> {
+    let mgr = mgr.lock().unwrap();
     match path {
         Some(p) => {
             let full = std::fs::canonicalize(&p)
                 .unwrap_or_else(|_| std::path::PathBuf::from(&p));
-            let (server, lang, lang_id) = mgr.lock().unwrap().server_for(cwd, &full, servers_cfg)?;
+            let (server, lang, lang_id) = mgr.server_for(cwd, &full, servers_cfg)?;
             did_open(&server, &full, &lang_id)?;
             std::thread::sleep(std::time::Duration::from_millis(700));
             let uri = path_to_uri(&full);
@@ -385,8 +386,6 @@ pub fn diagnostics(
         }
         None => {
             let map: HashMap<String, Vec<Diag>> = mgr
-                .lock()
-                .unwrap()
                 .servers
                 .lock()
                 .unwrap()
@@ -404,7 +403,6 @@ pub fn diagnostics(
         }
     }
 }
-
 fn position_args(path: &std::path::Path, line: usize, character: usize) -> serde_json::Value {
     serde_json::json!({
         "textDocument": { "uri": path_to_uri(path) },
@@ -437,7 +435,7 @@ fn render_locations(result: &serde_json::Value, label: &str) -> String {
 }
 
 fn goto_request(
-    mgr: &LspManager,
+    mgr: &Mutex<LspManager>,
     cwd: &str,
     servers_cfg: &HashMap<String, LspServerCfg>,
     path: String,
