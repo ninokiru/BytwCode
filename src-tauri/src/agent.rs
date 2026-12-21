@@ -1147,7 +1147,7 @@ async fn exec_tool(
                         &sid3,
                         &task_id3,
                         "done",
-                        rep,
+                        Some(rep),
                     );
                 }
                 Err(e) => {
