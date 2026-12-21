@@ -1065,6 +1065,8 @@ async fn exec_tool(
             // run_task's future is not Send (file-lock guards across awaits
             // inside exec_tool), so run it on a blocking thread with its own
             // runtime entry point instead of awaiting it here.
+            let sid2 = ctx.sid.clone();
+            let state2 = ctx.state.clone();
             let report = tauri::async_runtime::spawn_blocking(move || {
                 tauri::async_runtime::block_on(Box::pin(run_task(
                     &task_ctx,
@@ -1077,8 +1079,8 @@ async fn exec_tool(
             match report {
                 Ok(rep) => {
                     crate::orchestrator::set_status(
-                        &task_ctx.state.orchestrator,
-                        &task_ctx.sid,
+                        &state2.orchestrator,
+                        &sid2,
                         &task_id,
                         "done",
                         Some(rep),
@@ -1086,8 +1088,8 @@ async fn exec_tool(
                 }
                 Err(e) => {
                     crate::orchestrator::set_status(
-                        &task_ctx.state.orchestrator,
-                        &task_ctx.sid,
+                        &state2.orchestrator,
+                        &sid2,
                         &task_id,
                         "failed",
                         Some(e),
