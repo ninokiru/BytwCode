@@ -241,6 +241,17 @@ export type UpdatePhase =
   | "error"
   | "unsupported";
 
+/** Mirror of updater.rs UpdateCheck (camelCase via serde). */
+export interface UpdateCheck {
+  available: boolean;
+  currentVersion: string;
+  currentTag: string;
+  version: string;
+  tag: string;
+  notes: string;
+  pubDate: string;
+}
+
 export interface UpdateState {
   phase: UpdatePhase;
   version?: string;

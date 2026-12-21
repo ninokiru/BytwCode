@@ -1,8 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { check, type Update } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import type { UpdateCheck } from "./types";
 import type { ContextDiagnostics, EvalResultRow } from "./types";
 import {
   isPermissionGranted,
@@ -65,7 +64,6 @@ function detectFontScale(): FontScale {
 }
 
 
-let pendingUpdate: Update | null = null;
 
 function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -574,6 +572,26 @@ export const useStore = create<Store>()((set, get) => ({
       }),
     );
 
+    // Updater progress (Rust owns the download; payload mirrors its emit).
+    nextListeners.push(
+      await listen<{ session: string; downloaded: number; total: number; progress: number }>(
+        "update://progress",
+        (e) => {
+          set((st) => {
+            if (st.update.phase !== "downloading") return st;
+            return {
+              update: {
+                ...st.update,
+                downloaded: e.payload.downloaded,
+                total: e.payload.total,
+                progress: e.payload.progress,
+              },
+            };
+          });
+        },
+      ),
+    );
+
     // If cleanup() ran while awaiting listeners, immediately dispose newly registered ones.
     if (!booted) {
       for (const fn of nextListeners) {
@@ -874,23 +892,20 @@ export const useStore = create<Store>()((set, get) => ({
     }
     const cur = get().update;
     if (cur.phase === "checking" || cur.phase === "downloading" || cur.phase === "ready") return;
-    if (cur.phase === "available" && pendingUpdate) return;
     set({ update: { phase: "checking" } });
     try {
-      const update = await check();
-      if (!update) {
-        pendingUpdate = null;
+      const check = await invoke<UpdateCheck>("check_update");
+      if (!check.available) {
         set({ update: { phase: "up-to-date" } });
         return;
       }
-      pendingUpdate = update;
       set({
         update: {
           phase: "available",
-          version: update.version,
-          currentVersion: update.currentVersion,
-          notes: update.body ?? undefined,
-          date: update.date ?? undefined,
+          version: check.version,
+          currentVersion: check.currentVersion,
+          notes: check.notes || undefined,
+          date: check.pubDate || undefined,
         },
       });
     } catch (e) {
@@ -899,12 +914,8 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   installUpdate: async () => {
-    const update = pendingUpdate;
-    if (!update) return;
     const cur = get().update;
     if (cur.phase === "downloading" || cur.phase === "ready") return;
-    let downloaded = 0;
-    let total: number | undefined;
     set({
       update: {
         ...cur,
@@ -916,28 +927,15 @@ export const useStore = create<Store>()((set, get) => ({
       },
     });
     try {
-      await update.downloadAndInstall((event) => {
-        if (event.event === "Started") {
-          total = event.data.contentLength;
-          set((st) => ({
-            update: { ...st.update, phase: "downloading", total, downloaded: 0, progress: 0 },
-          }));
-        } else if (event.event === "Progress") {
-          downloaded += event.data.chunkLength;
-          const progress =
-            total && total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : undefined;
-          set((st) => ({ update: { ...st.update, downloaded, total, progress } }));
-        } else {
-          set((st) => ({ update: { ...st.update, phase: "ready", progress: 100 } }));
-        }
-      });
+      // Progress arrives via update://progress events (see init listener).
+      // On success Rust spawns the installer detached and exits the app;
+      // the installer's /RELAUNCH flag starts the updated build.
+      await invoke("download_and_install_update");
       set((st) => ({ update: { ...st.update, phase: "ready", progress: 100 } }));
-      await relaunch();
     } catch (e) {
       set((st) => ({ update: { ...st.update, phase: "error", error: String(e) } }));
     }
   },
-
   openSettings: () => set({ settingsOpen: true }),
   toggleTerminal: () => set((st) => ({ terminalOpen: !st.terminalOpen })),
   openUsage: () => set({ usageOpen: true }),

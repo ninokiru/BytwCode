@@ -55,6 +55,14 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **Inno Setup installer** — replaced the Tauri NSIS + MSI bundles with a
+  single per-user Inno Setup 6 installer (no UAC, optional PATH entry +
+  Explorer context menu, WebView2 runtime auto-install, silent
+  close/restart during updates, uninstall keeps user data). The updater now
+  runs entirely in Rust: check_update + download_and_install_update with
+  URL allowlist, SHA-256 + minisign verification and the build tag baked in
+  at compile time (BYTW_BUILD_TAG) so same-semver beta builds update
+  correctly. Release assets shrink from 5 to 2 (setup.exe + latest.json).
 - **agent.rs split** — the 3,000-line agent loop is now split by concern:
   loop_core.rs (run_turn), exec.rs (tool dispatch + ExecCtx + interactive
   tools), subagent.rs (task workers), permission.rs (gate + grants),

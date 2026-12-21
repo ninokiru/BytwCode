@@ -72,7 +72,7 @@ Product name: `BytwCode`. Thương hiệu: `Bytw`. Identifier: `com.bytw.code`
 `read_workspace_file` · `compact_session` · `list_checkpoints` ·
 `restore_checkpoint` · `git_status` · `git_diff` · `git_log` · `git_commit` ·
 `git_branch` · `git_create_branch` · `git_is_repo` · `test_provider` ·
-`fetch_models` · `resume_turn` · `hide_session` · `export_session`
+`fetch_models` · `resume_turn` · `hide_session` · `export_session` · `check_update` · `download_and_install_update`
 
 ### Events (Rust → UI), payload luôn có `session` (trừ settings-level)
 

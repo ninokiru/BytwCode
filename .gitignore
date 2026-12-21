@@ -26,3 +26,6 @@ dist-ssr
 # Rust / Tauri
 src-tauri/target
 src-tauri/gen/schemas
+
+# Inno Setup redistributables (downloaded by CI, never committed)
+installer/redist

@@ -44,16 +44,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Completeness is judged by REQUIRED FILE NAMES, not a count — a
-          # failed build that managed 3-4 of 5 assets must not count as done.
-          # Required: latest.json, setup.exe(+.sig), msi(+.sig).
+          # failed build that managed 1 of 2 assets must not count as done.
+          # Required: latest.json, setup.exe.
           release_complete() {
             local NAMES="$1"
             [ -z "$NAMES" ] && return 1
             printf '%s' "$NAMES" | tr ',' '\n' | grep -q 'latest\.json$' || return 1
             printf '%s' "$NAMES" | tr ',' '\n' | grep -q -- '-setup\.exe$' || return 1
-            printf '%s' "$NAMES" | tr ',' '\n' | grep -q -- '-setup\.exe\.sig$' || return 1
-            printf '%s' "$NAMES" | tr ',' '\n' | grep -qE '\.msi$' || return 1
-            printf '%s' "$NAMES" | tr ',' '\n' | grep -qE '\.msi\.sig$' || return 1
             return 0
           }
           VERSION=$(jq -r .version src-tauri/tauri.conf.json)
@@ -162,8 +159,8 @@ jobs:
       - run: npm ci
 
       # Create (or reuse) the release FIRST, explicitly non-draft, then hand
-      # its id to tauri-action for asset upload. This removes all ambiguity
-      # from tauri-action's release resolution (drafts, tag races, etc.).
+      # its id to the upload steps below. This removes all ambiguity from
+      # release resolution (drafts, tag races, etc.).
       - id: release
         shell: bash
         env:
@@ -182,22 +179,108 @@ jobs:
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json databaseId -q .databaseId > rel_id.txt
           echo "id=$(cat rel_id.txt)" >> "$GITHUB_OUTPUT"
 
-      - uses: tauri-apps/tauri-action@v0
+      # 1. Build the app WITHOUT any bundler — a bare binary + WebView2Loader.
+      # BYTW_BUILD_TAG is baked into the binary so the updater can tell
+      # same-semver builds apart (B211226-1 vs B211226-2).
+      - name: Build app (no bundle)
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Updater signing key (no password set on the key). If you later
-          # password-protect it, also add TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        with:
-          releaseId: ${{ steps.release.outputs.id }}
-          # Writes latest.json (updater manifest) into the release assets;
-          # NSIS setup.exe is preferred because updater installMode is "passive".
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
+          BYTW_BUILD_TAG: ${{ steps.meta.outputs.tag }}
+        run: npx tauri build --no-bundle
+
+      # 2. Inno Setup 6 + the WebView2 bootstrapper (downloaded at build time,
+      # never committed).
+      - name: Install Inno Setup
+        shell: bash
+        run: choco install innosetup -y --no-progress
+      - name: Download WebView2 bootstrapper
+        shell: bash
+        run: |
+          mkdir -p installer/redist
+          curl -fsSL -o installer/redist/MicrosoftEdgeWebview2Setup.exe "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+          ls -la installer/redist/
+
+      # 3. Compile the single installer (per-user, Inno Setup 6).
+      - name: Compile installer
+        shell: cmd
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=%VERSION% /DAppTag=%TAG% installer\bytwcode.iss'
+
+      # 4. Sign the installer with the minisign key (same key the Tauri
+      # updater used). Optional — when the secret is absent the update flow
+      # relies on SHA-256 alone.
+      - name: Sign installer
+        if: env.SIGN_KEY != ''
+        shell: bash
+        env:
+          SIGN_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          printf '%s' "$SIGN_KEY" > "$RUNNER_TEMP/bytw-sign.key"
+          SETUP="src-tauri/target/installer/BytwCode_${{ needs.check-version.outputs.version }}_x64-setup.exe"
+          npx tauri signer sign --password "" -k "$RUNNER_TEMP/bytw-sign.key" "$SETUP"
+          rm -f "$RUNNER_TEMP/bytw-sign.key"
+
+      # 5. Generate latest.json (version, tag, pub_date, url, sha256, sig).
+      - name: Generate update manifest
+        shell: bash
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          NOTES: ${{ steps.notes.outputs.body }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SETUP="src-tauri/target/installer/BytwCode_${VERSION}_x64-setup.exe"
+          [ -f "$SETUP" ] || { echo "installer missing: $SETUP"; exit 1; }
+          SIZE=$(stat -c%s "$SETUP")
+          [ "$SIZE" -gt 5000000 ] || { echo "installer too small ($SIZE bytes)"; exit 1; }
+          SHA=$(sha256sum "$SETUP" | cut -d' ' -f1)
+          SIG_B64=""
+          if [ -f "$SETUP.sig" ]; then
+            SIG_B64=$(base64 -w0 "$SETUP.sig")
+          fi
+          export SIG_B64
+          node -e '
+            const fs = require("fs");
+            const version = process.env.VERSION, tag = process.env.TAG;
+            const setup = "BytwCode_" + version + "_x64-setup.exe";
+            const sig = process.env.SIG_B64 || "";
+            const notes = (process.env.NOTES || "").split("\n").slice(0, 3).join(" ").slice(0, 200) || "See the release page for details.";
+            const manifest = {
+              version,
+              tag,
+              pub_date: new Date().toISOString(),
+              notes,
+              platforms: {
+                "windows-x86_64": {
+                  url: "https://github.com/ninokiru/BytwCode/releases/download/" + tag + "/" + setup,
+                  sha256: process.env.SHA,
+                  ...(sig ? { sig } : {}),
+                },
+              },
+            };
+            fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
+            console.log("latest.json written");
+          '
+          cat latest.json
+
+      # 6. Upload exactly 2 assets to the release created earlier.
+      - name: Upload release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+        run: |
+          SETUP="src-tauri/target/installer/BytwCode_${VERSION}_x64-setup.exe"
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "$SETUP" latest.json --clobber
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")'
 
       # P0 release validation: fail the run unless every required asset is
-      # present (installer + signature + updater manifest). The failure
-      # cleanup step below then removes the incomplete release.
+      # present (installer + updater manifest). The failure cleanup step
+      # below then removes the incomplete release.
       - name: Validate release assets
         shell: bash
         env:
@@ -209,9 +292,6 @@ jobs:
             [ -z "$NAMES" ] && return 1
             printf '%s' "$NAMES" | tr ',' '\n' | grep -q 'latest\.json$' || return 1
             printf '%s' "$NAMES" | tr ',' '\n' | grep -q -- '-setup\.exe$' || return 1
-            printf '%s' "$NAMES" | tr ',' '\n' | grep -q -- '-setup\.exe\.sig$' || return 1
-            printf '%s' "$NAMES" | tr ',' '\n' | grep -qE '\.msi$' || return 1
-            printf '%s' "$NAMES" | tr ',' '\n' | grep -qE '\.msi\.sig$' || return 1
             return 0
           }
           NAMES=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")')
@@ -233,9 +313,6 @@ jobs:
             [ -z "$NAMES" ] && return 1
             printf '%s' "$NAMES" | tr ',' '\n' | grep -q 'latest\.json$' || return 1
             printf '%s' "$NAMES" | tr ',' '\n' | grep -q -- '-setup\.exe$' || return 1
-            printf '%s' "$NAMES" | tr ',' '\n' | grep -q -- '-setup\.exe\.sig$' || return 1
-            printf '%s' "$NAMES" | tr ',' '\n' | grep -qE '\.msi$' || return 1
-            printf '%s' "$NAMES" | tr ',' '\n' | grep -qE '\.msi\.sig$' || return 1
             return 0
           }
           NAMES=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '[.assets[].name] | join(",")' 2>/dev/null || echo "")

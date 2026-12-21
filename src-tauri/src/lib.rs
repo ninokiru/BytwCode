@@ -31,6 +31,7 @@ mod store;
 mod subagent;
 mod terminal;
 mod tools;
+mod updater;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
@@ -87,8 +88,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_notification::init())
+            .plugin(tauri_plugin_notification::init())
         .manage(Arc::new(AppState::new()))
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
@@ -136,6 +136,8 @@ pub fn run() {
             commands::eval_run,
             commands::eval_compare,
             commands::read_audit_log,
+            updater::check_update,
+            updater::download_and_install_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
