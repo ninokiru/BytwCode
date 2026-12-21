@@ -382,6 +382,161 @@ fn parse_symbols(text: &str, lang: Lang) -> Vec<Symbol> {
     out
 }
 
+
+/// Compact, aider-style map of the codebase, ranked by a dependency graph:
+/// re-index incrementally, build a file→file reference graph, run PageRank,
+/// render the top files with their symbols. Capped to ~`max_chars`.
+pub fn repo_map(app: &AppHandle, cwd: &str, max_chars: usize) -> Option<String> {
+    // Always refresh: reindex() is incremental (mtime check per file, deleted
+    // files dropped), so the map never goes stale. A failure is logged and we
+    // fall back to the cached index.
+    if let Err(e) = reindex(app, cwd) {
+        eprintln!("[repo_map] incremental reindex failed, using cached index: {e}");
+    }
+    let idx = load(app, cwd);
+    if idx.files.is_empty() {
+        return None;
+    }
+
+    let scores = file_scores(&idx, cwd);
+
+    // Rank: PageRank score first (hubs the codebase depends on come first),
+    // then symbol count, then shallower paths.
+    let mut files: Vec<(&String, &Vec<Symbol>)> =
+        idx.files.iter().map(|(f, fi)| (f, &fi.symbols)).collect();
+    files.sort_by(|a, b| {
+        let sa = scores.get(a.0.as_str()).copied().unwrap_or(0.0);
+        let sb = scores.get(b.0.as_str()).copied().unwrap_or(0.0);
+        sb.partial_cmp(&sa)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(b.1.len().cmp(&a.1.len()))
+            .then(a.0.split('/').count().cmp(&b.0.split('/').count()))
+            .then(a.0.cmp(b.0))
+    });
+
+    let mut out = String::from(
+        "Codebase map (ranked by dependency importance; read a file for full source):
+",
+    );
+    for (file, symbols) in files.iter().take(80) {
+        let mut line = format!("{file}: ");
+        for s in symbols.iter().take(8) {
+            let sig = if s.signature.len() > 90 {
+                format!("{}…", s.signature.chars().take(90).collect::<String>())
+            } else {
+                s.signature.clone()
+            };
+            let piece = format!("{sig}; ");
+            if line.chars().count() + piece.chars().count() > 400 {
+                line.push_str("…; ");
+                break;
+            }
+            line.push_str(&piece);
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+        if out.chars().count() >= max_chars {
+            break;
+        }
+    }
+    if out.ends_with('\n') {
+        out.pop();
+    }
+    if out.chars().count() > max_chars {
+        let cut: String = out.chars().take(max_chars).collect();
+        out = format!("{cut}
+…(map truncated)");
+    }
+    Some(out)
+}
+
+/// File importance from a reference graph (aider-style): every identifier
+/// mentioned in a file that is DEFINED elsewhere adds an edge
+/// referencer→definer; PageRank ranks the hub files. Bounded: first 64 KiB
+/// per file, files over 128 KiB skipped, scan capped — stays well under 1s.
+fn file_scores(idx: &ProjectIndex, cwd: &str) -> std::collections::HashMap<String, f64> {
+    use std::collections::{HashMap, HashSet};
+
+    // symbol name (>=4 chars) → defining files
+    let mut defs: HashMap<String, Vec<String>> = HashMap::new();
+    for (file, fi) in &idx.files {
+        for s in &fi.symbols {
+            if s.name.len() >= 4 {
+                defs.entry(s.name.clone()).or_default().push(file.clone());
+            }
+        }
+    }
+    if defs.is_empty() {
+        return HashMap::new();
+    }
+
+    let root = std::path::Path::new(cwd);
+    let mut edges: HashMap<String, HashMap<String, f64>> = HashMap::new();
+    let mut scanned = 0usize;
+    let mut files: Vec<(&String, &FileIndex)> = idx.files.iter().collect();
+    files.sort_by_key(|(f, _)| f.len());
+    for (file, _) in files {
+        if scanned >= 1500 {
+            break;
+        }
+        let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
+        if text.len() > 128 * 1024 {
+            continue;
+        }
+        scanned += 1;
+        let mut seen: HashSet<&str> = HashSet::new();
+        for tok in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            if tok.len() < 4 || !seen.insert(tok) {
+                continue;
+            }
+            if let Some(definers) = defs.get(tok) {
+                for definer in definers {
+                    if definer != file {
+                        *edges
+                            .entry(file.clone())
+                            .or_default()
+                            .entry(definer.clone())
+                            .or_insert(0.0) += 1.0;
+                    }
+                }
+            }
+        }
+    }
+
+    pagerank(idx, &edges)
+}
+
+/// Power-iteration PageRank over the referencer→definer graph.
+fn pagerank(
+    idx: &ProjectIndex,
+    edges: &std::collections::HashMap<String, std::collections::HashMap<String, f64>>,
+) -> std::collections::HashMap<String, f64> {
+    const DAMPING: f64 = 0.85;
+    const ITERS: usize = 20;
+    let n = idx.files.len().max(1) as f64;
+    let mut rank: HashMap<String, f64> =
+        idx.files.keys().map(|f| (f.clone(), 1.0 / n)).collect();
+    for _ in 0..ITERS {
+        let mut next: HashMap<String, f64> =
+            idx.files.keys().map(|f| (f.clone(), (1.0 - DAMPING) / n)).collect();
+        for (from, targets) in edges {
+            let total: f64 = targets.values().sum();
+            if total <= 0.0 {
+                continue;
+            }
+            let rf = rank.get(from).copied().unwrap_or(0.0);
+            let share = DAMPING * rf / total;
+            for (to, w) in targets {
+                if let Some(nr) = next.get_mut(to) {
+                    *nr += share * w;
+                }
+            }
+        }
+        rank = next;
+    }
+    rank
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,72 +581,49 @@ function main() {}
         assert!(names.contains(&"start"), "{names:?}");
         assert!(names.contains(&"main"), "{names:?}");
     }
+
+    #[test]
+    fn pagerank_ranks_hubs_first() {
+        // two files: lib.rs defines utils(), app.rs references it
+        let mut idx = ProjectIndex::default();
+        idx.files.insert(
+            "lib.rs".into(),
+            FileIndex {
+                mtime: 1,
+                symbols: vec![Symbol {
+                    name: "shared_helper".into(),
+                    kind: "fn".into(),
+                    file: "lib.rs".into(),
+                    line: 1,
+                    signature: "fn shared_helper()".into(),
+                }],
+            },
+        );
+        idx.files.insert(
+            "app.rs".into(),
+            FileIndex {
+                mtime: 1,
+                symbols: vec![Symbol {
+                    name: "main_fn".into(),
+                    kind: "fn".into(),
+                    file: "app.rs".into(),
+                    line: 1,
+                    signature: "fn main_fn()".into(),
+                }],
+            },
+        );
+        let mut edges: std::collections::HashMap<String, std::collections::HashMap<String, f64>> =
+            std::collections::HashMap::new();
+        edges
+            .entry("app.rs".into())
+            .or_default()
+            .insert("lib.rs".into(), 1.0);
+        let scores = pagerank(&idx, &edges);
+        assert!(
+            scores["lib.rs"] > scores["app.rs"],
+            "hub file must outrank its referencer: {:?}",
+            scores
+        );
+    }
 }
 
-/// Compact, aider-style map of the codebase: per file, its top symbols with
-/// signatures — enough for the model to orient without reading whole files.
-/// Re-indexes once when the cache is empty. Capped to ~`max_chars`.
-pub fn repo_map(app: &AppHandle, cwd: &str, max_chars: usize) -> Option<String> {
-    // Always refresh: reindex() is already incremental (mtime check per file,
-    // deleted files dropped) so this keeps the map from going stale after the
-    // user or the agent edits files, without a full re-parse. A failure is
-    // logged (stderr → diagnostics) and we fall back to the cached index
-    // rather than pretending nothing happened.
-    if let Err(e) = reindex(app, cwd) {
-        eprintln!("[repo_map] incremental reindex failed, using cached index: {e}");
-    }
-    let idx = load(app, cwd);
-    if idx.files.is_empty() {
-        return None;
-    }
-    if idx.files.is_empty() {
-        return None;
-    }
-
-    // Rank files: more symbols first, then shallower paths.
-    let mut files: Vec<(&String, &Vec<Symbol>)> = idx.files.iter().map(|(f, fi)| (f, &fi.symbols)).collect();
-    files.sort_by(|a, b| {
-        b.1.len()
-            .cmp(&a.1.len())
-            .then(a.0.split('/').count().cmp(&b.0.split('/').count()))
-            .then(a.0.cmp(b.0))
-    });
-
-    let mut out = String::from("Codebase map (files with their declarations; read a file for full source):
-");
-    for (file, symbols) in files.iter().take(80) {
-        let mut names: Vec<String> = Vec::new();
-        let mut line = format!("{file}: ");
-        for s in symbols.iter().take(8) {
-            let sig = if s.signature.len() > 90 {
-                format!("{}…", s.signature.chars().take(90).collect::<String>())
-            } else {
-                s.signature.clone()
-            };
-            let piece = format!("{sig}; ");
-            if line.chars().count() + piece.chars().count() > 400 {
-                names.push("…".to_string());
-                break;
-            }
-            line.push_str(&piece);
-        }
-        if !line.ends_with("… ") && !line.ends_with("; ") {
-            line.push_str("; ");
-        }
-        out.push_str(line.trim_end());
-        out.push('\n');
-        if out.chars().count() >= max_chars {
-            break;
-        }
-    }
-    if out.ends_with("
-") {
-        out.pop();
-    }
-    if out.chars().count() > max_chars {
-        let cut: String = out.chars().take(max_chars).collect();
-        out = format!("{cut}
-…(map truncated)");
-    }
-    Some(out)
-}

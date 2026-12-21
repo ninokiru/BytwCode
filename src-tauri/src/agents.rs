@@ -207,10 +207,6 @@ pub fn list() -> Vec<AgentInfo> {
         .collect()
 }
 
-pub fn get(name: &str) -> Option<AgentDef> {
-    built_in().into_iter().find(|a| a.name == name)
-}
-
 /// Resolve the agent that drives a session. Only `primary` agents qualify;
 /// anything unknown or subagent-only falls back to `build`.
 pub fn primary(name: &str) -> AgentDef {

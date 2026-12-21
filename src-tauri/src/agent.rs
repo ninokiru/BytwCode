@@ -1122,7 +1122,7 @@ async fn exec_tool(
                 );
                 let mut report = run_task(&ctx2, &task_id2, &task_input2).await;
                 if let Ok(rep) = &mut report {
-                    if let Some(wt) = &worktree {
+                    if worktree.is_some() {
                         match crate::git::worktree_merge(&main_cwd, &wt_name) {
                             Ok(_) => {
                                 let _ = crate::git::worktree_remove(&main_cwd, &wt_name);
