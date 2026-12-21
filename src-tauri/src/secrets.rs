@@ -68,7 +68,7 @@ mod dpapi {
                 pbData: bytes.as_ptr() as *mut u8,
             };
             let mut out = CRYPT_INTEGER_BLOB::default();
-            CryptUnprotectData(&input, PWSTR::null(), None, None, None, 0, &mut out)
+            CryptUnprotectData(&input, None, None, None, None, 0, &mut out)
                 .map_err(|e| format!("dpapi unprotect: {e}"))?;
             let s = String::from_utf8_lossy(std::slice::from_raw_parts(
                 out.pbData,
