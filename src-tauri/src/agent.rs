@@ -1062,14 +1062,26 @@ async fn exec_tool(
                 "running",
                 None,
             );
-            match run_task(&task_ctx, &task_id, &task_input).await {
-                Ok(report) => {
+            // run_task's future is not Send (file-lock guards across awaits
+            // inside exec_tool), so run it on a blocking thread with its own
+            // runtime entry point instead of awaiting it here.
+            let report = tauri::async_runtime::spawn_blocking(move || {
+                tauri::async_runtime::block_on(Box::pin(run_task(
+                    &task_ctx,
+                    &task_id,
+                    &task_input,
+                )))
+            })
+            .await
+            .unwrap_or_else(|e| Err(format!("task worker crashed: {e}")));
+            match report {
+                Ok(rep) => {
                     crate::orchestrator::set_status(
                         &task_ctx.state.orchestrator,
                         &task_ctx.sid,
                         &task_id,
                         "done",
-                        Some(report),
+                        Some(rep),
                     );
                 }
                 Err(e) => {
