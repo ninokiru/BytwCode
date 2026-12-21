@@ -236,6 +236,7 @@ jobs:
           SIZE=$(stat -c%s "$SETUP")
           [ "$SIZE" -gt 5000000 ] || { echo "installer too small ($SIZE bytes)"; exit 1; }
           SHA=$(sha256sum "$SETUP" | cut -d' ' -f1)
+          export SHA
           SIG_B64=""
           if [ -f "$SETUP.sig" ]; then
             SIG_B64=$(base64 -w0 "$SETUP.sig")

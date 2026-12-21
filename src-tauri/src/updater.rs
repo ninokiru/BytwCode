@@ -184,15 +184,18 @@ async fn download_and_install_inner(app: &AppHandle) -> Result<(), String> {
         ));
     }
 
-    // Integrity gate 2: minisign signature, verified against the embedded
-    // public key. When CI signs, a wrong/missing signature refuses the install.
-    if let Some(sig_b64) = &platform.sig {
-        if !sig_b64.trim().is_empty() {
-            if let Err(e) = verify_signature(sig_b64, &bytes) {
-                let _ = std::fs::remove_file(&dest);
-                return Err(format!("installer signature verification failed: {e}"));
-            }
-        }
+    // Integrity gate 2: minisign signature is REQUIRED. The release pipeline
+    // signs every installer (TAURI_SIGNING_PRIVATE_KEY), so a manifest with a
+    // missing or empty sig field is not one we produced — refuse the install.
+    let sig_b64 = platform
+        .sig
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "update manifest carries no signature — refusing to install".to_string())?;
+    if let Err(e) = verify_signature(sig_b64, &bytes) {
+        let _ = std::fs::remove_file(&dest);
+        return Err(format!("installer signature verification failed: {e}"));
     }
 
     // Launch the Inno installer detached; /RELAUNCH makes it start the app
