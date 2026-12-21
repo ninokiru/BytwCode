@@ -52,6 +52,11 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Git worktree isolation for parallel agents** — `task` accepts
+  `worktree: true`: the subagent runs in an isolated worktree
+  (`branch bytw/task-<id>`), and on success the branch is merged back into
+  the session cwd and the worktree removed; merge conflicts keep the
+  worktree for inspection instead of touching the main checkout.
 - **Agent Orchestrator** — the task tool now supports background subagents
   (`background: true` → returns a task id immediately) and dependencies
   (`depends_on: [...]` waits for other tasks before starting); new

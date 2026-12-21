@@ -1010,7 +1010,11 @@ async fn exec_tool(
                     .collect()
             })
             .unwrap_or_default();
-        if !background && deps.is_empty() {
+        let use_worktree = tinput
+            .get("worktree")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !background && deps.is_empty() && !use_worktree {
             return run_task(ctx, tid, tinput).await;
         }
 
@@ -1033,6 +1037,9 @@ async fn exec_tool(
         let deps2 = deps.clone();
         let state2 = ctx.state.clone();
         let sid2 = ctx.sid.clone();
+        let main_cwd = ctx.cwd.clone();
+        let wt_name = format!("task-{}", &task_id2[..8.min(task_id2.len())]);
+        let use_wt = use_worktree;
         std::thread::spawn(move || {
             let rt = match tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -1050,6 +1057,31 @@ async fn exec_tool(
                     return;
                 }
             };
+            // Worktree isolation: branch bytw/<name> from HEAD, run the
+            // subagent there, then merge back into the session cwd.
+            let mut worktree: Option<String> = None;
+            let mut ctx2 = task_ctx2;
+            if use_wt {
+                match crate::git::worktree_add(&ctx2.cwd, &wt_name) {
+                    Ok(_) => {
+                        let wt = crate::git::worktree_path(&ctx2.cwd, &wt_name)
+                            .to_string_lossy()
+                            .to_string();
+                        ctx2.cwd = wt.clone();
+                        worktree = Some(wt);
+                    }
+                    Err(e) => {
+                        crate::orchestrator::set_status(
+                            &state2.orchestrator,
+                            &sid2,
+                            &task_id2,
+                            "failed",
+                            Some(format!("worktree create failed: {e}")),
+                        );
+                        return;
+                    }
+                }
+            }
             // clones for the post-run status update (the async block moves
             // the originals in)
             let state3 = state2.clone();
@@ -1088,7 +1120,34 @@ async fn exec_tool(
                     "running",
                     None,
                 );
-                run_task(&task_ctx2, &task_id2, &task_input2).await
+                let report = run_task(&ctx2, &task_id2, &task_input2).await;
+                match report {
+                    Ok(rep) => {
+                        let merge_note = match worktree {
+                            Some(wt) => {
+                                match crate::git::worktree_merge(&main_cwd, &wt_name) {
+                                    Ok(_) => {
+                                        let _ = crate::git::worktree_remove(&main_cwd, &wt_name);
+                                        "\n\n[worktree '".to_string() + &wt_name + "' merged back and removed]"
+                                    }
+                                    Err(conflict) => {
+                                        "\n\n[worktree '".to_string() + &wt_name + "' kept — merge conflicted: " + &conflict + "]"
+                                    }
+                                }
+                            }
+                            None => String::new(),
+                        };
+                        Some(format!("{rep}{merge_note}"))
+                    }
+                    Err(e) => {
+                        if worktree.is_some() {
+                            return Err(format!(
+                                "{e}\n\n[worktree '" + &wt_name + "' kept for inspection — branch bytw/" + &wt_name + "]"
+                            ));
+                        }
+                        Err(e)
+                    }
+                }
             }));
             match report {
                 Ok(rep) => {
@@ -1097,7 +1156,7 @@ async fn exec_tool(
                         &sid3,
                         &task_id3,
                         "done",
-                        Some(rep),
+                        rep,
                     );
                 }
                 Err(e) => {

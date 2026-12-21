@@ -88,3 +88,60 @@ pub fn commit(cwd: &str, message: &str, stage_all: bool) -> Result<String, Strin
     }
     run(cwd, &["commit", "-m", message])
 }
+
+// ---------- Worktrees (parallel agents) ----------
+
+/// Root directory for agent worktrees: `<cwd>/.bytwcode/worktrees/<name>`.
+pub fn worktree_root(cwd: &str) -> std::path::PathBuf {
+    std::path::Path::new(cwd).join(".bytwcode").join("worktrees")
+}
+
+pub fn worktree_path(cwd: &str, name: &str) -> std::path::PathBuf {
+    worktree_root(cwd).join(name)
+}
+
+/// Creates a worktree + branch `bytw/<name>` from the current HEAD.
+pub fn worktree_add(cwd: &str, name: &str) -> Result<String, String> {
+    let dir = worktree_path(cwd, name);
+    if dir.exists() {
+        return Err(format!(
+            "worktree '{name}' already exists at {}",
+            dir.display()
+        ));
+    }
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create worktrees dir: {e}"))?;
+    }
+    let dir_s = dir.to_string_lossy().to_string();
+    run(cwd, &["worktree", "add", &dir_s, "-b", &format!("bytw/{name}")])
+}
+
+/// Merges `bytw/<name>` back into the current branch. Returns merge output
+/// (or the conflict text so the agent can resolve it).
+pub fn worktree_merge(cwd: &str, name: &str) -> Result<String, String> {
+    run(cwd, &["merge", &format!("bytw/{name}"), "--no-edit", "-m", &format!("Merge worktree '{name}'")])
+}
+
+/// Removes the worktree + its branch (after a successful merge).
+pub fn worktree_remove(cwd: &str, name: &str) -> Result<String, String> {
+    let dir = worktree_path(cwd, name);
+    let mut out = String::new();
+    if dir.exists() {
+        let dir_s = dir.to_string_lossy().to_string();
+        out.push_str(
+            &run(cwd, &["worktree", "remove", "--force", &dir_s]).unwrap_or_default(),
+        );
+    }
+    out.push_str(
+        &run(cwd, &["branch", "-D", &format!("bytw/{name}")]).unwrap_or_default(),
+    );
+    Ok(out)
+}
+
+/// True when the merge of `bytw/<name>` left unresolved conflicts.
+pub fn merge_has_conflicts(cwd: &str) -> bool {
+    !run(cwd, &["diff", "--name-only", "--diff-filter=U"])
+        .unwrap_or_default()
+        .trim()
+        .is_empty()
+}

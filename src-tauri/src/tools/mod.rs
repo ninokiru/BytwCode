@@ -254,6 +254,7 @@ pub fn definitions() -> Vec<ToolDef> {
                     "description": { "type": "string", "description": "Short 3-8 word label shown in the UI" },
                     "prompt": { "type": "string", "description": "Complete, self-contained task for the subagent: goal, context, paths, constraints, what to report back" },
                     "background": { "type": "boolean", "description": "Run detached and return a task id immediately; read the report later with task_result" },
+                    "worktree": { "type": "boolean", "description": "Run in an isolated git worktree (branch bytw/task-<id>) and merge back on success — safe for parallel agents editing the same repo" },
                     "depends_on": { "type": "array", "items": { "type": "string" }, "description": "Task ids this task waits for before starting (implies background)" },
                     "subagent_type": { "type": "string", "description": "Which subagent to run: built-ins 'explore' (read-only search) / 'general' (multi-step worker) / 'tester' / 'reviewer' / 'security', or a project-defined agent from .bytwcode/agents/" }
                 },
