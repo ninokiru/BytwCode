@@ -1014,7 +1014,9 @@ async fn exec_tool(
             return run_task(ctx, tid, tinput).await;
         }
 
-        // Orchestrated path: register, spawn detached, (optionally) wait deps.
+        // Orchestrated path: register, then run the whole orchestration
+        // (deps wait -> subagent -> statuses) on a blocking thread. run_task's
+        // future is not Send, so it must never enter tauri::spawn directly.
         crate::orchestrator::register(
             &ctx.state.orchestrator,
             &ctx.sid,
@@ -1026,56 +1028,45 @@ async fn exec_tool(
         let task_ctx = ctx.clone();
         let task_id = tid.clone();
         let task_input = tinput.clone();
-        let deps_for_spawn = deps.clone();
+        let deps2 = deps.clone();
         let sid2 = ctx.sid.clone();
         let state2 = ctx.state.clone();
         tauri::async_runtime::spawn(async move {
-            crate::orchestrator::set_status(
-                &task_ctx.state.orchestrator,
-                &task_ctx.sid,
-                &task_id,
-                "waiting_deps",
-                None,
-            );
-            let failed = crate::orchestrator::wait_for(
-                &task_ctx.state.orchestrator,
-                &task_ctx.sid,
-                &deps_for_spawn,
-                1800,
-            )
-            .await;
-            if !failed.is_empty() {
-                crate::orchestrator::set_status(
-                    &task_ctx.state.orchestrator,
-                    &task_ctx.sid,
-                    &task_id,
-                    "failed",
-                    Some(format!(
-                        "dependencies failed: {}",
-                        failed.join(", ")
-                    )),
-                );
-                return;
-            }
-            crate::orchestrator::set_status(
-                &task_ctx.state.orchestrator,
-                &task_ctx.sid,
-                &task_id,
-                "running",
-                None,
-            );
-            // run_task's future is not Send (file-lock guards across awaits
-            // inside exec_tool), so run it on a blocking thread with its own
-            // runtime entry point instead of awaiting it here.
-            let run_ctx = task_ctx.clone();
-            let run_id = task_id.clone();
-            let run_input = task_input.clone();
             let report = tauri::async_runtime::spawn_blocking(move || {
-                tauri::async_runtime::block_on(Box::pin(run_task(
-                    &run_ctx,
-                    &run_id,
-                    &run_input,
-                )))
+                tauri::async_runtime::block_on(Box::pin(async move {
+                    crate::orchestrator::set_status(
+                        &state2.orchestrator,
+                        &sid2,
+                        &task_id,
+                        "waiting_deps",
+                        None,
+                    );
+                    let failed = crate::orchestrator::wait_for(
+                        &state2.orchestrator,
+                        &sid2,
+                        &deps2,
+                        1800,
+                    )
+                    .await;
+                    if !failed.is_empty() {
+                        crate::orchestrator::set_status(
+                            &state2.orchestrator,
+                            &sid2,
+                            &task_id,
+                            "failed",
+                            Some(format!("dependencies failed: {}", failed.join(", "))),
+                        );
+                        return Err(format!("dependencies failed: {}", failed.join(", ")));
+                    }
+                    crate::orchestrator::set_status(
+                        &state2.orchestrator,
+                        &sid2,
+                        &task_id,
+                        "running",
+                        None,
+                    );
+                    run_task(&task_ctx, &task_id, &task_input).await
+                }))
             })
             .await
             .unwrap_or_else(|e| Err(format!("task worker crashed: {e}")));
