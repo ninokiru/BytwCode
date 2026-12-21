@@ -262,6 +262,17 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
+            name: "impact_analysis".into(),
+            description: "Cross-file impact analysis: which files are affected if the named symbol changes? Walks the dependency graph transitively (2 hops) from the symbol's defining file, ranked by importance. Use BEFORE editing shared code.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Exact symbol name (function/struct/trait…)" }
+                },
+                "required": ["name"]
+            }),
+        },
+        ToolDef {
             name: "lsp_diagnostics".into(),
             description: "Get live compiler/linter diagnostics (errors, warnings) for a file from its language server — much faster than re-running the build. Requires a language server configured in .bytwcode/config.json (lsp_servers).".into(),
             parameters: json!({
@@ -316,6 +327,17 @@ pub fn definitions() -> Vec<ToolDef> {
                 "type": "object",
                 "properties": {
                     "id": { "type": "string", "description": "Task id returned when the task was submitted" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolDef {
+            name: "task_cancel".into(),
+            description: "Cancel an orchestrated background task: queued/waiting tasks never start; running ones have their result discarded.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Task id" }
                 },
                 "required": ["id"]
             }),

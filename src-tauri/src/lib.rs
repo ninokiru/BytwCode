@@ -127,6 +127,7 @@ pub fn run() {
             commands::remove_project,
             commands::switch_project,
             commands::eval_run,
+            commands::eval_compare,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

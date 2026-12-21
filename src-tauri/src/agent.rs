@@ -1121,6 +1121,9 @@ async fn exec_tool_inner(
             let sid3 = sid2.clone();
             let task_id3 = task_id2.clone();
             let report = rt.block_on(Box::pin(async move {
+                if crate::orchestrator::is_cancelled(&state2.orchestrator, &sid2, &task_id2) {
+                    return Err("cancelled before start".to_string());
+                }
                 crate::orchestrator::set_status(
                     &state2.orchestrator,
                     &sid2,
@@ -1149,14 +1152,36 @@ async fn exec_tool_inner(
                 // Concurrency limit (8 GB RAM): max 2 running background
                 // subagents per session.
                 crate::orchestrator::wait_for_slot(&state2.orchestrator, &sid2, &task_id2, 2).await;
-                crate::orchestrator::set_status(
-                    &state2.orchestrator,
-                    &sid2,
-                    &task_id2,
-                    "running",
-                    None,
-                );
-                let mut report = run_task(&ctx2, &task_id2, &task_input2).await;
+                // Retry policy: one automatic retry after a failure.
+                let mut outcome = Err(String::new());
+                for attempt in 1..=2 {
+                    if crate::orchestrator::is_cancelled(&state2.orchestrator, &sid2, &task_id2) {
+                        return Err("cancelled".to_string());
+                    }
+                    crate::orchestrator::set_status(
+                        &state2.orchestrator,
+                        &sid2,
+                        &task_id2,
+                        "running",
+                        None,
+                    );
+                    crate::orchestrator::mark_attempt(&state2.orchestrator, &sid2, &task_id2, attempt);
+                    outcome = run_task(&ctx2, &task_id2, &task_input2).await;
+                    if outcome.is_ok() {
+                        break;
+                    }
+                    if attempt == 1 {
+                        crate::orchestrator::set_status(
+                            &state2.orchestrator,
+                            &sid2,
+                            &task_id2,
+                            "queued",
+                            Some("failed once — retrying".to_string()),
+                        );
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    }
+                }
+                let mut report = outcome;
                 if let Ok(rep) = &mut report {
                     if worktree.is_some() {
                         match crate::git::worktree_merge(&main_cwd, &wt_name) {
@@ -1213,6 +1238,10 @@ async fn exec_tool_inner(
     if tname == "task_list" {
         return Ok(crate::orchestrator::list_json(&ctx.state.orchestrator, &ctx.sid).to_string());
     }
+    if tname == "task_cancel" {
+        let id = tinput.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        return crate::orchestrator::cancel(&ctx.state.orchestrator, &ctx.sid, id);
+    }
     if tname == "git_status" {
         let cwd = ctx.cwd.clone();
         return tauri::async_runtime::spawn_blocking(move || crate::git::status(&cwd))
@@ -1242,6 +1271,39 @@ async fn exec_tool_inner(
     }
     if is_mcp {
         return crate::mcp::call_tool(&ctx.settings.mcp_servers, tname, tinput).await;
+    }
+    if tname == "impact_analysis" {
+        let symbol = tinput.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if symbol.trim().is_empty() {
+            return Err("'name' is required.".to_string());
+        }
+        let app2 = ctx.app.clone();
+        let cwd2 = ctx.cwd.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            match crate::index::impact_analysis(&app2, &cwd2, &symbol) {
+                Ok(list) if list.is_empty() => {
+                    Ok(format!("No files reference '{symbol}' — safe to change."))
+                }
+                Ok(list) => {
+                    let mut out = format!(
+                        "Impact of changing '{symbol}' (files affected, most important first):
+"
+                    );
+                    for (file, score) in list.iter().take(30) {
+                        out.push_str(&format!("  {file} [importance {score}]
+"));
+                    }
+                    out.push_str(
+                        "
+Read the referencing call sites before changing the signature or behavior.",
+                    );
+                    Ok(out)
+                }
+                Err(e) => Err(e),
+            }
+        })
+        .await
+        .unwrap_or_else(|e| Err(format!("impact worker: {e}")));
     }
     if tname == "lsp_diagnostics" || tname == "lsp_definition" || tname == "lsp_references" {
         let lsp_cfg = crate::project::lsp_servers_for(&ctx.cwd);

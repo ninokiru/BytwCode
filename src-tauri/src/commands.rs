@@ -404,6 +404,13 @@ pub async fn respond_permission(
 ) -> Result<(), String> {
     let pending = state.pending.lock().unwrap().remove(&id);
     if let Some(p) = pending {
+        store::audit(
+            &app,
+            &p.session_id,
+            &p.tool,
+            if approve { if always { "always" } else { "once" } } else { "denied" },
+            p.scoped.as_deref().unwrap_or("-"),
+        );
         if approve && always && global.unwrap_or(false) {
             // "Always allow (global)": every session, until revoked in Settings.
             if let Ok(mut settings) = store::load_settings(&app) {
@@ -1125,8 +1132,72 @@ pub async fn eval_run(
             }
         }
     }
+        scenarios.sort_by(|a, b| a.name.cmp(&b.name));
+
+    run_scenarios(app, state, scenarios).await
+}
+
+pub async fn eval_compare(
+    app: AppHandle,
+    state: S<'_>,
+    folder: String,
+    models: Vec<String>,
+) -> Result<std::collections::BTreeMap<String, Vec<EvalResult>>, String> {
+    let mut scenarios: Vec<EvalScenario> = Vec::new();
+    let entries = std::fs::read_dir(&folder).map_err(|e| format!("read eval folder: {e}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(sc) = serde_json::from_str::<EvalScenario>(
+            &std::fs::read_to_string(&path).unwrap_or_default(),
+        ) {
+            scenarios.push(sc);
+        }
+    }
     scenarios.sort_by(|a, b| a.name.cmp(&b.name));
 
+    let mut out: std::collections::BTreeMap<String, Vec<EvalResult>> = Default::default();
+    for model in models {
+        if model.trim().is_empty() {
+            continue;
+        }
+        let mut tagged: Vec<EvalScenario> = scenarios.clone();
+        for sc in &mut tagged {
+            sc.model = Some(model.trim().to_string());
+            sc.name = format!("{}::{}", model.trim(), sc.name);
+        }
+        // reuse eval_run by writing a temp scenarios dir per model is wasteful;
+        // inline the same loop through the public command:
+        match run_scenarios(app.clone(), state.clone(), tagged).await {
+            Ok(res) => {
+                out.insert(model.trim().to_string(), res);
+            }
+            Err(e) => {
+                out.insert(
+                    model.trim().to_string(),
+                    vec![EvalResult {
+                        name: "ALL".into(),
+                        passed: false,
+                        duration_secs: 0.0,
+                        prompt_tokens: 0,
+                        completion_tokens: 0,
+                        error: Some(e),
+                    }],
+                );
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Runs scenarios (already loaded) through real isolated sessions.
+pub async fn run_scenarios(
+    app: AppHandle,
+    state: S<'_>,
+    scenarios: Vec<EvalScenario>,
+) -> Result<Vec<EvalResult>, String> {
     let mut results: Vec<EvalResult> = Vec::new();
     for sc in &scenarios {
         let started = std::time::Instant::now();

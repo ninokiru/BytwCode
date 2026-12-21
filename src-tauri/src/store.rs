@@ -182,3 +182,30 @@ pub fn home_dir() -> String {
         return std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
     }
 }
+
+/// Append-only permission audit log (appdata/audit.log). One line per
+/// decision: timestamp · session · tool · decision · scope. Best-effort —
+/// never blocks the agent on logging failures.
+pub fn audit(app: &AppHandle, session: &str, tool: &str, decision: &str, scope: &str) {
+    let Ok(dir) = data_dir(app) else { return };
+    let line = format!(
+        "{} | {} | {} | {} | {}
+",
+        crate::models::now_rfc3339(),
+        session,
+        tool,
+        decision,
+        scope
+    );
+    let _ = std::fs::create_dir_all(&dir);
+    let mut existing = std::fs::read_to_string(dir.join("audit.log")).unwrap_or_default();
+    existing.push_str(&line);
+    // Bound: keep the last ~4000 lines.
+    let lines: Vec<&str> = existing.lines().collect();
+    if lines.len() > 4000 {
+        existing = lines[lines.len() - 4000..].join("
+") + "
+";
+    }
+    let _ = std::fs::write(dir.join("audit.log"), existing);
+}

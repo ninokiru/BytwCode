@@ -631,3 +631,110 @@ function main() {}
     }
 }
 
+
+/// Cross-file impact analysis: which files are affected if `symbol` changes?
+/// Builds the reference graph, finds files referencing the symbol, then walks
+/// the graph transitively (2 hops) to include their dependents. Excludes the
+/// defining file itself from the "affected" list.
+pub fn impact_analysis(
+    app: &AppHandle,
+    cwd: &str,
+    symbol: &str,
+) -> Result<Vec<(String, usize)>, String> {
+    if let Err(e) = reindex(app, cwd) {
+        eprintln!("[impact] reindex failed: {e}");
+    }
+    let idx = load(app, cwd);
+    if idx.files.is_empty() {
+        return Err("project has no indexed symbols".to_string());
+    }
+    let scores = file_scores(&idx, cwd);
+
+    // defining files of the symbol
+    let def_files: Vec<String> = idx
+        .files
+        .iter()
+        .filter(|(_, fi)| fi.symbols.iter().any(|s| s.name == symbol))
+        .map(|(f, _)| f.clone())
+        .collect();
+    if def_files.is_empty() {
+        return Err(format!("symbol '{symbol}' not found in the index"));
+    }
+
+    // full reference graph (same bounded scan as file_scores)
+    use std::collections::{HashMap, HashSet};
+    let mut defs: HashMap<String, Vec<String>> = HashMap::new();
+    for (file, fi) in &idx.files {
+        for s in &fi.symbols {
+            if s.name.len() >= 4 {
+                defs.entry(s.name.clone()).or_default().push(file.clone());
+            }
+        }
+    }
+    let root = std::path::Path::new(cwd);
+    let mut edges: HashMap<String, Vec<String>> = HashMap::new(); // referencer → definers
+    let mut scanned = 0usize;
+    let mut files: Vec<(&String, &FileIndex)> = idx.files.iter().collect();
+    files.sort_by_key(|(f, _)| f.len());
+    for (file, _) in files {
+        if scanned >= 1500 {
+            break;
+        }
+        let Ok(text) = std::fs::read_to_string(root.join(file)) else { continue };
+        if text.len() > 128 * 1024 {
+            continue;
+        }
+        scanned += 1;
+        let mut seen: HashSet<&str> = HashSet::new();
+        for tok in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            if tok.len() < 4 || !seen.insert(tok) {
+                continue;
+            }
+            if let Some(definers) = defs.get(tok) {
+                for definer in definers {
+                    if definer != file
+                        && !edges
+                            .get(file.as_str())
+                            .map(|v| v.contains(definer))
+                            .unwrap_or(false)
+                    {
+                        edges.entry(file.clone()).or_default().push(definer.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    // BFS from the defining files: dependents, then their dependents (2 hops)
+    let mut affected: HashMap<String, usize> = HashMap::new(); // file → min hop
+    let mut frontier: Vec<String> = def_files.clone();
+    for (hop, _) in (0..2usize).enumerate() {
+        let mut next_frontier: Vec<String> = Vec::new();
+        for f in &frontier {
+            for (referencer, definers) in &edges {
+                if definers.contains(f)
+                    && !affected.contains_key(referencer)
+                    && !def_files.contains(referencer)
+                {
+                    affected.insert(referencer.clone(), hop + 1);
+                    next_frontier.push(referencer.clone());
+                }
+            }
+        }
+        frontier = next_frontier;
+        if frontier.is_empty() {
+            break;
+        }
+    }
+    let _ = &frontier;
+
+    let mut out: Vec<(String, usize)> = affected
+        .into_iter()
+        .map(|(f, hop)| {
+            let score = scores.get(&f).copied().unwrap_or(0.0);
+            (f, (10.0 - hop as f64 * 3.0 + score.min(10.0)).max(0.0) as usize)
+        })
+        .collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1));
+    Ok(out)
+}
