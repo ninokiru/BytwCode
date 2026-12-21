@@ -362,4 +362,3 @@ pub fn attach_job_object(child: &mut tokio::process::Child) -> Result<(), String
         Ok(())
     }
 }
-
