@@ -50,6 +50,8 @@ pub fn list(reg: &Mutex<Registry>, session: &str) -> Vec<(String, TaskState)> {
     out
 }
 
+const MAX_TASKS_PER_SESSION: usize = 50;
+
 pub fn register(
     reg: &Mutex<Registry>,
     session: &str,
@@ -59,9 +61,20 @@ pub fn register(
     depends_on: &[String],
 ) {
     let mut r = reg.lock().unwrap();
-    r.entry(session.to_string())
-        .or_default()
-        .insert(id.to_string(), TaskState {
+    let map = r.entry(session.to_string()).or_default();
+    // Bounded: drop the oldest terminal tasks when over budget.
+    if map.len() >= MAX_TASKS_PER_SESSION {
+        let mut terminal: Vec<(String, String)> = map
+            .iter()
+            .filter(|(_, s)| s.status == "done" || s.status == "failed")
+            .map(|(k, s)| (k.clone(), s.started.clone()))
+            .collect();
+        terminal.sort_by(|a, b| a.1.cmp(&b.1));
+        for (k, _) in terminal.into_iter().take(map.len() - MAX_TASKS_PER_SESSION + 1) {
+            map.remove(&k);
+        }
+    }
+    map.insert(id.to_string(), TaskState {
             status: if depends_on.is_empty() { "queued".into() } else { "waiting_deps".into() },
             description: description.to_string(),
             subagent_type: subagent_type.to_string(),

@@ -113,6 +113,18 @@ pub fn worktree_add(cwd: &str, name: &str) -> Result<String, String> {
         std::fs::create_dir_all(parent).map_err(|e| format!("create worktrees dir: {e}"))?;
     }
     let dir_s = dir.to_string_lossy().to_string();
+    // Keep the nested worktrees out of the main repo's status noise.
+    let gitignore = std::path::Path::new(cwd).join(".bytwcode").join(".gitignore");
+    let entry = "worktrees/".to_string();
+    if let Ok(existing) = std::fs::read_to_string(&gitignore) {
+        if !existing.lines().any(|l| l.trim() == entry.trim()) {
+            let _ = std::fs::write(&gitignore, format!("{existing}
+{entry}"));
+        }
+    } else {
+        let _ = std::fs::write(&gitignore, format!("{entry}
+"));
+    }
     run(cwd, &["worktree", "add", &dir_s, "-b", &format!("bytw/{name}")])
 }
 

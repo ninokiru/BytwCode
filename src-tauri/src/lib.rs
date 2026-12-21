@@ -19,6 +19,7 @@ mod project;
 mod providers;
 mod router;
 mod secrets;
+mod search;
 mod store;
 mod terminal;
 mod tools;

@@ -311,6 +311,7 @@ fn progress_summary(tool: &str, input: &Value) -> String {
         }
         "fetch" => tools::truncate_chars(get("url"), 100),
         "web_search" => tools::truncate_chars(get("query"), 100),
+        "semantic_search" => tools::truncate_chars(get("query"), 100),
         "multi_edit" => format!(
             "{} edit(s)",
             input.get("edits").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0)
@@ -975,7 +976,37 @@ struct ExecCtx {
     roots: Vec<String>,
 }
 
-async fn exec_tool(
+/// Tool dispatch with project hooks: pre-tool may deny (non-zero exit),
+/// post-tool output is appended as a note. Hooks only run for the main agent
+/// of a trusted project — project config is untrusted data.
+async fn exec_tool(ctx: &ExecCtx, tid: &str, tname: &str, tinput: &Value) -> Result<String, String> {
+    let trusted = project_trusted(&ctx.settings, &ctx.cwd);
+    if !ctx.is_subagent && trusted {
+        if let Some(out) = crate::project::run_tool_hook(&ctx.cwd, "pre", tname, "start") {
+            if let Some(reason) = out.strip_prefix("HOOK_DENY:") {
+                return Err(format!(
+                    "Blocked by pre-tool hook: {}",
+                    tools::truncate_chars(reason.trim(), 500)
+                ));
+            }
+        }
+    }
+    let result = exec_tool_inner(ctx, tid, tname, tinput).await;
+    if !ctx.is_subagent && trusted {
+        let status = match &result {
+            Ok(_) => "ok",
+            Err(_) => "error",
+        };
+        if let Some(note) = crate::project::run_tool_hook(&ctx.cwd, "post", tname, status) {
+            return result.map(|s| format!("{s}
+
+[hook] {note}"));
+        }
+    }
+    result
+}
+
+async fn exec_tool_inner(
     ctx: &ExecCtx,
     tid: &str,
     tname: &str,
@@ -1208,6 +1239,57 @@ async fn exec_tool(
     }
     if is_mcp {
         return crate::mcp::call_tool(&ctx.settings.mcp_servers, tname, tinput).await;
+    }
+    if tname == "semantic_search" {
+        let query = tinput.get("query").and_then(|v| v.as_str()).unwrap_or("");
+        let k = tinput.get("k").and_then(|v| v.as_u64()).unwrap_or(8).clamp(1, 20) as usize;
+        if query.trim().is_empty() {
+            return Err("'query' is required.".to_string());
+        }
+        // Embeddings via the default provider when configured (must be
+        // OpenAI-compatible — Anthropic has no /embeddings endpoint).
+        let embed_cfg = {
+            let provider_name = ctx.settings.default_provider.clone().unwrap_or_default();
+            let provider = ctx
+                .settings
+                .providers
+                .iter()
+                .find(|p| p.name == provider_name);
+            match provider {
+                Some(p) if !ctx.settings.embedding_model.is_empty() && !p.kind.is_anthropic() => {
+                    let base = if p.base_url.trim().is_empty() {
+                        crate::models::ProviderKind::default_base_url(&p.kind).to_string()
+                    } else {
+                        p.base_url.trim().trim_end_matches('/').to_string()
+                    };
+                    Some((base, p.api_key.clone(), ctx.settings.embedding_model.clone(), p.name.clone()))
+                }
+                _ => None,
+            }
+        };
+        let results = crate::search::search(&ctx.app, &ctx.cwd, query, k, embed_cfg).await;
+        match results {
+            Ok(list) if list.is_empty() => {
+                return Ok("No matching chunks found.".to_string());
+            }
+            Ok(list) => {
+                let mut out = String::from("Semantic search results (file:line — snippet, best first):
+");
+                for (file, line, snippet, score) in &list {
+                    let snip: String = snippet
+                        .chars()
+                        .take(200)
+                        .collect::<String>()
+                        .replace('\n', " ");
+                    out.push_str(&format!(
+                        "- {file}:{line} [{score:.3}] {snip}
+"
+                    ));
+                }
+                return Ok(out);
+            }
+            Err(e) => return Err(e),
+        }
     }
     if tname == "web_search" {
         let key = ctx.settings.search_api_key.trim();

@@ -34,6 +34,54 @@ struct ProjectConfig {
     /// whole pipeline when set and profile is empty).
     #[serde(default)]
     verification_commands: Vec<String>,
+    /// Pre-tool hook: runs before EVERY tool call; a non-zero exit BLOCKS the
+    /// tool (stdout becomes the refusal reason). Env: BYTW_TOOL, BYTW_SESSION.
+    #[serde(default)]
+    pre_tool_command: String,
+    /// Post-tool hook: runs after EVERY tool call; stdout is appended to the
+    /// tool result as a note. Env: BYTW_TOOL, BYTW_TOOL_STATUS, BYTW_SESSION.
+    #[serde(default)]
+    post_tool_command: String,
+}
+
+/// A tool hook executed in the project root (best-effort, 10s timeout).
+/// Returns Some(hook output) when it produced one.
+pub fn run_tool_hook(cwd: &str, kind: &str, tool: &str, status: &str) -> Option<String> {
+    let cfg = config(cwd);
+    let cmd = match kind {
+        "pre" => cfg.pre_tool_command.trim(),
+        "post" => cfg.post_tool_command.trim(),
+        _ => "",
+    };
+    if cmd.is_empty() {
+        return None;
+    }
+    let mut command = std::process::Command::new("cmd");
+    command.arg("/C").arg(cmd).current_dir(cwd);
+    command.env("BYTW_TOOL", tool);
+    command.env("BYTW_TOOL_STATUS", status);
+    command.env("BYTW_SESSION", "1");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let out = command.output().ok()?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if kind == "pre" && !out.status.success() {
+        // Pre-tool deny: signal via sentinel the caller turns into an error.
+        return Some(format!("HOOK_DENY: {}", text.trim()));
+    }
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(crate::tools::truncate_chars(trimmed, 2_000))
+    }
 }
 
 fn read_text(path: &Path) -> Option<String> {

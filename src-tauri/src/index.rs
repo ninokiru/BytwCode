@@ -14,6 +14,10 @@ use tauri::{AppHandle, Manager};
 const MAX_FILES: usize = 6000;
 const MAX_FILE_BYTES: u64 = 512 * 1024;
 
+pub fn skip_dirs_contains(name: &str) -> bool {
+    SKIP_DIRS.contains(&name)
+}
+
 const SKIP_DIRS: &[&str] = &[
     ".git", "node_modules", "target", "dist", "build", "vendor", "__pycache__", ".venv",
     "venv", ".bytwcode", ".next", ".svelte-kit", "coverage", ".idea", ".vscode",

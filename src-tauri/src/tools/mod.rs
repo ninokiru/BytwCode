@@ -262,6 +262,18 @@ pub fn definitions() -> Vec<ToolDef> {
             }),
         },
         ToolDef {
+            name: "semantic_search".into(),
+            description: "Search the codebase by MEANING, not exact keywords. Ranks file chunks by relevance (embeddings when an embeddings model is configured on the default provider, BM25 keyword scoring otherwise). Use for 'where is X handled', 'find the code that does Y' questions. Returns file:line + snippet.".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "What to look for, phrased naturally (e.g. 'where sessions are persisted to disk')" },
+                    "k": { "type": "integer", "description": "Max results (default 8, max 20)" }
+                },
+                "required": ["query"]
+            }),
+        },
+        ToolDef {
             name: "task_result".into(),
             description: "Read the status and final report of an orchestrated background task (submitted via task with background: true or depends_on).".into(),
             parameters: json!({

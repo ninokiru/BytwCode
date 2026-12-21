@@ -407,6 +407,10 @@ pub struct Settings {
     /// (auto-approve low-risk read-only calls, ask for the rest).
     #[serde(default)]
     pub permission_mode: String,
+    /// Semantic search: embeddings model on the default provider
+    /// (OpenAI-compatible /embeddings). Empty = BM25 keyword search only.
+    #[serde(default)]
+    pub embedding_model: String,
     /// Verification Engine: after edits pass checks, run a reviewer subagent
     /// on the diff and feed blocking findings back to the agent.
     #[serde(default)]
@@ -447,6 +451,7 @@ impl Default for Settings {
             global_grants: Vec::new(),
             permission_mode: String::new(),
             auto_review: false,
+            embedding_model: String::new(),
             sandbox_mode: String::new(),
             providers: Vec::new(),
             default_provider: None,
