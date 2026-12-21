@@ -1000,7 +1000,104 @@ async fn exec_tool(
         return ask_user(ctx, tinput).await;
     }
     if tname == "task" {
-        return run_task(ctx, tid, tinput).await;
+        let background = tinput.get("background").and_then(|v| v.as_bool()).unwrap_or(false);
+        let deps: Vec<String> = tinput
+            .get("depends_on")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !background && deps.is_empty() {
+            return run_task(ctx, tid, tinput).await;
+        }
+
+        // Orchestrated path: register, spawn detached, (optionally) wait deps.
+        crate::orchestrator::register(
+            &ctx.state.orchestrator,
+            &ctx.sid,
+            tid,
+            tinput.get("description").and_then(|v| v.as_str()).unwrap_or("task"),
+            tinput.get("subagent_type").and_then(|v| v.as_str()).unwrap_or("general"),
+            &deps,
+        );
+        let task_ctx = ctx.clone();
+        let task_id = tid.clone();
+        let task_input = tinput.clone();
+        let deps_for_spawn = deps.clone();
+        tauri::async_runtime::spawn(async move {
+            crate::orchestrator::set_status(
+                &task_ctx.state.orchestrator,
+                &task_ctx.sid,
+                &task_id,
+                "waiting_deps",
+                None,
+            );
+            let failed = crate::orchestrator::wait_for(
+                &task_ctx.state.orchestrator,
+                &task_ctx.sid,
+                &deps_for_spawn,
+                1800,
+            )
+            .await;
+            if !failed.is_empty() {
+                crate::orchestrator::set_status(
+                    &task_ctx.state.orchestrator,
+                    &task_ctx.sid,
+                    &task_id,
+                    "failed",
+                    Some(format!(
+                        "dependencies failed: {}",
+                        failed.join(", ")
+                    )),
+                );
+                return;
+            }
+            crate::orchestrator::set_status(
+                &task_ctx.state.orchestrator,
+                &task_ctx.sid,
+                &task_id,
+                "running",
+                None,
+            );
+            match run_task(&task_ctx, &task_id, &task_input).await {
+                Ok(report) => {
+                    crate::orchestrator::set_status(
+                        &task_ctx.state.orchestrator,
+                        &task_ctx.sid,
+                        &task_id,
+                        "done",
+                        Some(report),
+                    );
+                }
+                Err(e) => {
+                    crate::orchestrator::set_status(
+                        &task_ctx.state.orchestrator,
+                        &task_ctx.sid,
+                        &task_id,
+                        "failed",
+                        Some(e),
+                    );
+                }
+            }
+        });
+        return Ok(format!(
+            "Task '{tid}' submitted{} (subagent runs in the background). Read its report with task_result(id: "{tid}"), list with task_list.{}",
+            if deps.is_empty() { "" } else { " — waiting for dependencies" },
+            if background { "" } else { " NOTE: depends_on implies background execution." }
+        ));
+    }
+    if tname == "task_result" {
+        let id = tinput.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let Some(state) = crate::orchestrator::get(&ctx.state.orchestrator, &ctx.sid, id) else {
+            return Err(format!("no orchestrated task '{id}' in this session"));
+        };
+        return Ok(crate::orchestrator::result_json(&state).to_string());
+    }
+    if tname == "task_list" {
+        return Ok(crate::orchestrator::list_json(&ctx.state.orchestrator, &ctx.sid).to_string());
     }
     if tname == "git_status" {
         let cwd = ctx.cwd.clone();

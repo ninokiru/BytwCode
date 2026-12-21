@@ -4,6 +4,7 @@ mod capabilities;
 mod index;
 mod checkpoint;
 mod commands;
+mod orchestrator;
 mod context;
 mod compact;
 mod git;
@@ -42,6 +43,9 @@ pub struct AppState {
     pub tool_repeats: Mutex<HashMap<String, HashMap<String, u32>>>,
     /// Background shell jobs (bash_bg / job_* tools), keyed by job id.
     pub jobs: crate::jobs::Registry,
+    /// Agent orchestrator: session → task id → state (background subagents
+    /// with dependency tracking).
+    pub orchestrator: Mutex<HashMap<String, HashMap<String, crate::orchestrator::TaskState>>>,
 }
 
 impl AppState {
@@ -55,6 +59,7 @@ impl AppState {
             pending_questions: Mutex::new(HashMap::new()),
             tool_repeats: Mutex::new(HashMap::new()),
             jobs: std::sync::Arc::new(Mutex::new(HashMap::new())),
+            orchestrator: Mutex::new(HashMap::new()),
         }
     }
 }

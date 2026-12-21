@@ -253,10 +253,28 @@ pub fn definitions() -> Vec<ToolDef> {
                 "properties": {
                     "description": { "type": "string", "description": "Short 3-8 word label shown in the UI" },
                     "prompt": { "type": "string", "description": "Complete, self-contained task for the subagent: goal, context, paths, constraints, what to report back" },
-                    "subagent_type": { "type": "string", "enum": ["explore", "general"], "description": "Which subagent to run: 'explore' (read-only search) or 'general' (multi-step worker)" }
+                    "background": { "type": "boolean", "description": "Run detached and return a task id immediately; read the report later with task_result" },
+                    "depends_on": { "type": "array", "items": { "type": "string" }, "description": "Task ids this task waits for before starting (implies background)" },
+                    "subagent_type": { "type": "string", "description": "Which subagent to run: built-ins 'explore' (read-only search) / 'general' (multi-step worker) / 'tester' / 'reviewer' / 'security', or a project-defined agent from .bytwcode/agents/" }
                 },
                 "required": ["description", "prompt", "subagent_type"]
             }),
+        },
+        ToolDef {
+            name: "task_result".into(),
+            description: "Read the status and final report of an orchestrated background task (submitted via task with background: true or depends_on).".into(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Task id returned when the task was submitted" }
+                },
+                "required": ["id"]
+            }),
+        },
+        ToolDef {
+            name: "task_list".into(),
+            description: "List all orchestrated tasks in this session with their statuses and short results.".into(),
+            parameters: json!({ "type": "object", "properties": {} }),
         },
         ToolDef {
             name: "find_symbol".into(),

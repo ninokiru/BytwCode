@@ -52,6 +52,11 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Agent Orchestrator** — the task tool now supports background subagents
+  (`background: true` → returns a task id immediately) and dependencies
+  (`depends_on: [...]` waits for other tasks before starting); new
+  `task_result` / `task_list` tools read states and reports. Custom
+  subagent types from .bytwcode/agents/ are accepted as `subagent_type`.
 - **Bash sandbox (Codex-style)** — new `sandbox_mode` setting:
   **workspace** (default — network commands need a one-time `bash:network`
   grant, redirections outside the project are refused, commands run with a
