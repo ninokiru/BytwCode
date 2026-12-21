@@ -7,6 +7,7 @@
 //! model can manage itself.
 
 use serde_json::{json, Value};
+use std::sync::Mutex;
 
 #[derive(Debug, Clone)]
 pub struct TaskState {
@@ -25,7 +26,7 @@ fn key(session: &str, id: &str) -> String {
     format!("{session}::{id}")
 }
 
-fn with<F>(reg: &crate::orchestrator::Registry, session: &str, id: &str, f: F)
+fn with<F>(reg: &Mutex<Registry>, session: &str, id: &str, f: F)
 where
     F: FnOnce(&mut TaskState),
 {
@@ -35,11 +36,11 @@ where
     }
 }
 
-pub fn get(reg: &Registry, session: &str, id: &str) -> Option<TaskState> {
+pub fn get(reg: &Mutex<Registry>, session: &str, id: &str) -> Option<TaskState> {
     reg.lock().unwrap().get(session).and_then(|m| m.get(id)).cloned()
 }
 
-pub fn list(reg: &Registry, session: &str) -> Vec<(String, TaskState)> {
+pub fn list(reg: &Mutex<Registry>, session: &str) -> Vec<(String, TaskState)> {
     let r = reg.lock().unwrap();
     let mut out: Vec<(String, TaskState)> = r
         .get(session)
@@ -50,7 +51,7 @@ pub fn list(reg: &Registry, session: &str) -> Vec<(String, TaskState)> {
 }
 
 pub fn register(
-    reg: &Registry,
+    reg: &Mutex<Registry>,
     session: &str,
     id: &str,
     description: &str,
@@ -70,7 +71,7 @@ pub fn register(
         });
 }
 
-pub fn set_status(reg: &Registry, session: &str, id: &str, status: &str, result: Option<String>) {
+pub fn set_status(reg: &Mutex<Registry>, session: &str, id: &str, status: &str, result: Option<String>) {
     with(reg, session, id, |s| {
         s.status = status.to_string();
         if let Some(r) = result {
@@ -82,7 +83,7 @@ pub fn set_status(reg: &Registry, session: &str, id: &str, status: &str, result:
 /// Waits until every dependency is terminal (done/failed). Returns the list
 /// of failed deps (empty = all good).
 pub async fn wait_for(
-    reg: &crate::orchestrator::Registry,
+    reg: &Mutex<Registry>,
     session: &str,
     deps: &[String],
     timeout_secs: u64,
@@ -118,7 +119,7 @@ pub fn result_json(state: &TaskState) -> Value {
 }
 
 /// JSON for `task_list`.
-pub fn list_json(reg: &Registry, session: &str) -> Value {
+pub fn list_json(reg: &Mutex<Registry>, session: &str) -> Value {
     let items: Vec<Value> = list(reg, session)
         .into_iter()
         .map(|(id, s)| {
