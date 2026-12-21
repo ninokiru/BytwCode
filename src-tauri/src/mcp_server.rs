@@ -72,10 +72,17 @@ async fn serve(cfg: McpConfig) {
                 Ok(v) => v,
                 Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
             },
-            other => json!({ "error": { "code": -32601, "message": format!("method not found: {other}") } }),
+            other => json!({ "__method_not_found__": format!("method not found: {other}") }),
         };
 
-        let reply = json!({ "jsonrpc": "2.0", "id": id, "result": result });
+        // JSON-RPC 2.0: unknown method → top-level "error", never inside "result".
+        let reply = match result.get("__method_not_found__") {
+            Some(msg) => json!({
+                "jsonrpc": "2.0", "id": id,
+                "error": { "code": -32601, "message": msg }
+            }),
+            None => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        };
         if let Ok(mut out) = serde_json::to_string(&reply) {
             out.push('\n');
             let _ = stdout.write_all(out.as_bytes()).await;

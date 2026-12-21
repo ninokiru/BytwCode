@@ -266,10 +266,7 @@ pub async fn stream(
                 if let Some(u) = usage {
                     tx.send(StreamEvent::Usage(u)).await.map_err(|e| e.to_string())?;
                 }
-                if let Some(u) = usage {
-        tx.send(StreamEvent::Usage(u)).await.map_err(|e| e.to_string())?;
-    }
-    tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;
+                tx.send(StreamEvent::Done).await.map_err(|e| e.to_string())?;
                 return Ok(());
             }
             let v: Value = match serde_json::from_str(&data) {

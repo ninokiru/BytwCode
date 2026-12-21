@@ -9,6 +9,8 @@
 //!   command name).
 
 use serde::Serialize;
+use std::io::Read;
+use std::process::Stdio;
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,8 +67,19 @@ pub fn run_tool_hook(cwd: &str, kind: &str, tool: &str, status: &str) -> Option<
     if cmd.is_empty() {
         return None;
     }
-    let mut command = std::process::Command::new("cmd");
-    command.arg("/C").arg(cmd).current_dir(cwd);
+    #[cfg(windows)]
+    let mut command = {
+        let mut c = std::process::Command::new("cmd");
+        c.arg("/C").arg(cmd);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut command = {
+        let mut c = std::process::Command::new("sh");
+        c.arg("-c").arg(cmd);
+        c
+    };
+    command.current_dir(cwd);
     command.env("BYTW_TOOL", tool);
     command.env("BYTW_TOOL_STATUS", status);
     command.env("BYTW_SESSION", "1");
@@ -75,13 +88,37 @@ pub fn run_tool_hook(cwd: &str, kind: &str, tool: &str, status: &str) -> Option<
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
     }
-    let out = command.output().ok()?;
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    if kind == "pre" && !out.status.success() {
+    // Real 10s timeout: a hung hook must never stall the agent loop.
+    let Ok(mut child) = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    else {
+        return None;
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if std::time::Instant::now() > deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Some("HOOK_TIMEOUT: hook did not finish within 10s".to_string());
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(_) => return None,
+        }
+    };
+    let Some(status) = status else { return None };
+    let mut text = String::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        let _ = pipe.read_to_string(&mut text);
+    }
+    if let Some(mut pipe) = child.stderr.take() {
+        let _ = pipe.read_to_string(&mut text);
+    }
+    let _ = status;
+    if kind == "pre" && !status.success() {
         // Pre-tool deny: signal via sentinel the caller turns into an error.
         return Some(format!("HOOK_DENY: {}", text.trim()));
     }

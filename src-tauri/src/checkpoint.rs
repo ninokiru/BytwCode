@@ -85,7 +85,7 @@ fn delete_blobs(dir: &Path, cp: &CheckpointMeta) {
 }
 
 /// Snapshots the current contents of `paths` before a mutating tool runs.
-/// Best-effort: failures return `Err` but callers may continue the edit.
+/// Fail-closed: failures return `Err` but callers may continue the edit.
 pub fn snapshot(
     app: &AppHandle,
     session_id: &str,

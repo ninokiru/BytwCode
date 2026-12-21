@@ -59,7 +59,7 @@ pub fn load_settings(app: &AppHandle) -> Result<Settings, String> {
 }
 
 /// Persists settings with secrets stripped when the OS keyring accepts them
-/// (falls back to writing them in the JSON file so keys are never lost).
+/// (refuses the save entirely when it does not — plaintext fallback removed).
 pub fn save_settings(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     let dir = data_dir(app)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("create data dir: {e}"))?;
@@ -198,14 +198,17 @@ pub fn audit(app: &AppHandle, session: &str, tool: &str, decision: &str, scope: 
         scope
     );
     let _ = std::fs::create_dir_all(&dir);
-    let mut existing = std::fs::read_to_string(dir.join("audit.log")).unwrap_or_default();
-    existing.push_str(&line);
-    // Bound: keep the last ~4000 lines.
-    let lines: Vec<&str> = existing.lines().collect();
-    if lines.len() > 4000 {
-        existing = lines[lines.len() - 4000..].join("
-") + "
-";
+    let path = dir.join("audit.log");
+    // Append-only write + rotate only when over the line budget (no full
+    // read+rewrite on every permission decision).
+    use std::io::Write;
+    let should_rotate = std::fs::read_to_string(&path)
+        .map(|c| c.lines().count() > 5000)
+        .unwrap_or(false);
+    if should_rotate {
+        let _ = std::fs::rename(&path, dir.join("audit.log.1"));
     }
-    let _ = std::fs::write(dir.join("audit.log"), existing);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = f.write_all(line.as_bytes());
+    }
 }

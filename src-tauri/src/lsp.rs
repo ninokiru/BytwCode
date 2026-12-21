@@ -76,13 +76,9 @@ pub fn path_to_uri(path: &std::path::Path) -> String {
 pub fn uri_to_path(uri: &str) -> String {
     let p = uri.strip_prefix("file://").unwrap_or(uri);
     // Windows URIs are file:///C:/... — the leading "/" belongs to the URI
-    // scheme, not the path ("C:..." is invalid).
-    let p = if p.len() >= 3 && p.starts_with('/') && p.as_bytes()[2] == b':' {
-        &p[1..]
-    } else {
-        p
-    };
-    p.replace('/', "\\")
+    // scheme, not the path. PathBuf normalizes separators per-platform.
+    let path = std::path::PathBuf::from(p.replace("%20", " "));
+    path.to_string_lossy().to_string()
 }
 
 // ---------- diagnostics model ----------

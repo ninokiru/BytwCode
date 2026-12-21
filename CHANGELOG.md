@@ -55,6 +55,13 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **Bug-fix round (code review)** — OpenAI usage no longer double-sent on
+  [DONE]; multi-project reads no longer blocked by the TOCTOU recheck;
+  mcp-serve returns proper JSON-RPC 2.0 top-level errors; tool hooks are
+  cross-platform (sh on non-Windows) with a real 10s timeout + kill; LSP
+  uri_to_path is per-platform; docs synchronized (command counts,
+  fail-closed checkpoints, plaintext-fallback wording); audit log is now
+  append-only with rotation; unused helper removed.
 - **Phase-1 reliability hardening** — eval scenarios run in isolated git
   worktrees (never the real project), require a repo, cleanup errors are
   reported; worktree ops refuse dirty trees and report cleanup failures;

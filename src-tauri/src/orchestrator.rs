@@ -27,10 +27,6 @@ const MAX_TASKS_PER_SESSION: usize = 50;
 pub const MAX_RUNNING_PER_SESSION: usize = 2;
 const MAX_ATTEMPTS: u32 = 2; // one automatic retry after a failure
 
-fn key(session: &str, id: &str) -> String {
-    format!("{session}::{id}")
-}
-
 fn with<F>(reg: &Mutex<Registry>, session: &str, id: &str, f: F)
 where
     F: FnOnce(&mut TaskState),

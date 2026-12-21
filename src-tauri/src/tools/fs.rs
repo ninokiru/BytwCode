@@ -90,8 +90,8 @@ fn ensure_inside(cwd: &str, p: &Path, restrict: bool) -> Result<(), String> {
 /// TOCTOU hardening: re-resolve the path (following any symlink that may have
 /// been swapped in between the first check and the file operation) and verify
 /// it again. Cheap; called right before results leave the tool.
-fn recheck_inside(cwd: &str, p: &Path, restrict: bool) -> Result<(), String> {
-    ensure_inside(cwd, p, restrict)?;
+fn recheck_inside(cwd: &str, extra: &Roots, p: &Path, restrict: bool) -> Result<(), String> {
+    ensure_inside_roots(&roots(cwd, extra), p, restrict)?;
     if restrict {
         // Force symlink resolution of the final component too.
         let _ = canonical_target(p)?;
@@ -118,7 +118,7 @@ pub async fn read_file(input: &Value, cwd: &str, extra: &Roots, restrict: bool) 
     if content.contains(&0u8) {
         return Err(format!("{} appears to be binary", p.display()));
     }
-    recheck_inside(cwd, &p, restrict)?;
+    recheck_inside(cwd, extra, &p, restrict)?;
     let content = String::from_utf8_lossy(&content);
     let total = content.lines().count();
     if total == 0 {
@@ -182,7 +182,7 @@ pub async fn write_file(input: &Value, cwd: &str, extra: &Roots, restrict: bool)
     tokio::fs::write(&p, &content)
         .await
         .map_err(|e| format!("cannot write {}: {e}", p.display()))?;
-    if let Err(e) = recheck_inside(cwd, &p, restrict) {
+    if let Err(e) = recheck_inside(cwd, extra, &p, restrict) {
         // Path may have been swapped to a symlink outside the workspace
         // between the check and the write — undo and fail loudly.
         let _ = tokio::fs::remove_file(&p).await;
@@ -218,7 +218,7 @@ pub async fn edit_file(input: &Value, cwd: &str, extra: &Roots, restrict: bool) 
     tokio::fs::write(&p, &updated)
         .await
         .map_err(|e| format!("cannot write {}: {e}", p.display()))?;
-    if let Err(e) = recheck_inside(cwd, &p, restrict) {
+    if let Err(e) = recheck_inside(cwd, extra, &p, restrict) {
         let _ = tokio::fs::write(&p, &content).await; // restore original
         return Err(format!("edit rejected (path moved outside the workspace): {e}"));
     }
@@ -308,7 +308,7 @@ pub async fn multi_edit(input: &Value, cwd: &str, extra: &Roots, restrict: bool)
                 "cannot write {path}: {e} — batch rolled back, no file was changed"
             ));
         }
-        if let Err(e) = recheck_inside(cwd, Path::new(path), restrict) {
+        if let Err(e) = recheck_inside(cwd, extra, Path::new(path), restrict) {
             for (done_path, prev_bytes) in applied.iter().rev() {
                 match prev_bytes {
                     Some(b) => {

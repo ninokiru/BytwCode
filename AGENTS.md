@@ -62,7 +62,7 @@ Product name: `BytwCode`. Thương hiệu: `Bytw`. Identifier: `com.bytw.code`
 
 ## 3. IPC contract (bất biến)
 
-### Commands (UI → Rust) — 31 cái, JS dùng camelCase, Rust snake_case
+### Commands (UI → Rust) — 42+ cái, JS dùng camelCase, Rust snake_case
 
 `get_settings` · `save_settings` · `list_sessions` · `get_session` ·
 `create_session(cwd?)` · `delete_session` · `rename_session` · `set_session_cwd` ·
