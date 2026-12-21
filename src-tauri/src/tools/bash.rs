@@ -185,7 +185,6 @@ mod tests {
     }
 }
 
-}
 // ---------- Sandbox layer (Codex-style: sandbox mode ≠ approval policy) ----------
 //
 // `sandbox_mode` on Settings:
