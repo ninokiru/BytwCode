@@ -28,6 +28,39 @@ struct Conn {
     next_id: u64,
 }
 
+/// Persistent MCP connection pool: one live, initialized connection per
+/// server, reused across tool calls (spawn+handshake per call costs ~1s+ on
+/// heavy servers like Playwright/DB). Crashed servers are detected via
+/// try_wait and transparently reconnected.
+type Pool = std::collections::HashMap<String, Conn>;
+
+fn pool() -> &'static tokio::sync::Mutex<Pool> {
+    use std::sync::OnceLock;
+    static POOL: OnceLock<tokio::sync::Mutex<Pool>> = OnceLock::new();
+    POOL.get_or_init(|| tokio::sync::Mutex::new(Default::default()))
+}
+
+/// Returns a live connection for `server` from the pool, spawning +
+/// handshaking a new one when absent or dead. On reconnect the stale entry
+/// is replaced.
+async fn pooled_connect(server: &McpServerConfig) -> Result<(), String> {
+    let mut pool = pool().lock().await;
+    if let Some(conn) = pool.get_mut(&server.name) {
+        let dead = conn
+            .child
+            .try_wait()
+            .map(|st| st.is_some())
+            .unwrap_or(true);
+        if !dead {
+            return Ok(());
+        }
+        eprintln!("[mcp] server '{}' has exited — reconnecting", server.name);
+        pool.remove(&server.name);
+    }
+    let conn = connect(server).await?;
+    pool.insert(server.name.clone(), conn);
+    Ok(())
+}
 struct RemoteTool {
     name: String,
     description: String,
@@ -41,21 +74,7 @@ fn sanitize(s: &str) -> String {
 }
 
 fn build_command(server: &McpServerConfig) -> Command {
-    #[cfg(windows)]
-    let mut cmd = {
-        // `.cmd`/`.bat` shims (npx, uvx, pnpm…) are not executable images, so
-        // they must go through cmd.exe on Windows.
-        if server.command.to_ascii_lowercase().ends_with(".exe") {
-            Command::new(&server.command)
-        } else {
-            let mut c = Command::new("cmd");
-            c.arg("/C").arg(&server.command);
-            c
-        }
-    };
-    #[cfg(not(windows))]
-    let mut cmd = Command::new(&server.command);
-    cmd.args(&server.args);
+    let mut cmd = crate::shell::tokio_mcp_command(&server.command, &server.args);
     for (k, v) in &server.env {
         cmd.env(k, v);
     }
@@ -63,11 +82,8 @@ fn build_command(server: &McpServerConfig) -> Command {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        // CREATE_NO_WINDOW — don't flash a console for every MCP call.
-        cmd.creation_flags(0x0800_0000);
-    }
+    // CREATE_NO_WINDOW — don't flash a console for every MCP call.
+    crate::shell::tokio_no_window(&mut cmd);
     cmd
 }
 
@@ -200,10 +216,10 @@ fn normalize_schema(mut schema: Value) -> Value {
 }
 
 async fn fetch_tools(server: &McpServerConfig) -> Result<Vec<RemoteTool>, String> {
-    let mut conn = connect(server).await?;
-    let result = request_timeout(&mut conn, "tools/list", json!({}), 30).await;
-    let _ = conn.child.kill().await;
-    let result = result?;
+    pooled_connect(server).await?;
+    let mut pool = pool().lock().await;
+    let conn = pool.get_mut(&server.name).ok_or("connection vanished")?;
+    let result = request_timeout(conn, "tools/list", json!({}), 30).await?;
     let mut out: Vec<RemoteTool> = Vec::new();
     if let Some(arr) = result.get("tools").and_then(|t| t.as_array()) {
         for t in arr {
@@ -283,9 +299,15 @@ pub async fn call_tool(
         ));
     }
 
-    let mut conn = connect(server).await?;
-    let result = async {
-        let list = request_timeout(&mut conn, "tools/list", json!({}), 30).await?;
+    let attempt_call = |reconnect: bool| async move {
+        if reconnect {
+            // Force a fresh connection (previous one errored or died).
+            pool().lock().await.remove(&server.name);
+        }
+        pooled_connect(server).await?;
+        let mut pool = pool().lock().await;
+        let conn = pool.get_mut(&server.name).ok_or("connection vanished")?;
+        let list = request_timeout(conn, "tools/list", json!({}), 30).await?;
         let mut real_name: Option<String> = None;
         if let Some(arr) = list.get("tools").and_then(|t| t.as_array()) {
             for t in arr {
@@ -303,17 +325,22 @@ pub async fn call_tool(
             )
         })?;
         let res = request_timeout(
-            &mut conn,
+            conn,
             "tools/call",
             json!({ "name": real_name, "arguments": args }),
             180,
         )
         .await?;
         Ok::<Value, String>(res)
-    }
-    .await;
-    let _ = conn.child.kill().await;
-    let result = result?;
+    };
+    // First attempt on the pooled connection; retry once with a fresh
+    // connection when the pooled one turned out to be dead/stale.
+    let result = match attempt_call(false).await {
+        Ok(v) => v,
+        Err(e) => attempt_call(true)
+            .await
+            .map_err(|retry_err| format!("{e}; reconnect attempt also failed: {retry_err}"))?,
+    };
     Ok(render_call_result(&result))
 }
 

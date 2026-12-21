@@ -151,24 +151,13 @@ fn spawn_child(
     command: &str,
     cwd: &str,
 ) -> Result<(Child, Arc<AsyncMutex<String>>, Arc<AtomicU8>, Arc<AtomicI32>), String> {
-    let mut cmd = if cfg!(windows) {
-        let mut c = tokio::process::Command::new("cmd");
-        c.arg("/C").arg(command);
-        c
-    } else {
-        let mut c = tokio::process::Command::new("sh");
-        c.arg("-c").arg(command);
-        c
-    };
+    let mut cmd = crate::shell::tokio_shell_command(command);
     cmd.current_dir(cwd)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
-    #[cfg(windows)]
-    {
-        cmd.creation_flags(0x0800_0000);
-    }
+    crate::shell::tokio_no_window(&mut cmd);
     let child = cmd.spawn().map_err(|e| format!("spawn failed: {e}"))?;
     Ok((
         child,

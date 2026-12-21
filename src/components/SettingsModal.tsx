@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { PROVIDER_PRESETS, type QuickPreset } from "../provider-presets";
 import type { EvalResultRow } from "../types";
 import { invoke } from "@tauri-apps/api/core";
-import { useStore, useT, showError } from "../store";
+import { useStore, useT, showError, readAuditLog, runEvalCompare } from "../store";
 import { Icon, type IconName } from "./Icon";
 import { Select } from "./Select";
 import type { ProviderConfig, ProviderKind, Settings } from "../types";
@@ -10,7 +10,7 @@ import { nextThinkLevel } from "../store";
 import { UpdatePanel } from "./UpdateUI";
 import { clearDiagnostics, formatDiagnosticsReport, subscribeDiagnostics, type DiagnosticEntry } from "../utils/diagnostics";
 
-type SettingsTab = "general" | "appearance" | "shortcuts" | "snapshots" | "providers" | "generation" | "integrations" | "mcp" | "skills" | "scheduled" | "source" | "storage" | "connections" | "archive" | "security" | "router" | "diagnostics" | "updates";
+type SettingsTab = "general" | "appearance" | "shortcuts" | "snapshots" | "providers" | "generation" | "integrations" | "mcp" | "skills" | "scheduled" | "source" | "storage" | "connections" | "archive" | "security" | "audit" | "eval" | "router" | "diagnostics" | "updates";
 
 const PRESETS: Record<ProviderKind, { placeholder: string; hint: string }> = {
   anthropic: {
@@ -467,6 +467,8 @@ export function SettingsModal() {
     { id: "connections", label: "Connections", icon: "link" },
     { id: "archive", label: "Archive", icon: "archive" },
     { id: "security", label: t.tabSecurity, icon: "shield" },
+    { id: "audit", label: lang === "vi" ? "Nhật ký quyền" : "Permission audit", icon: "scroll" },
+    { id: "eval", label: lang === "vi" ? "So sánh model" : "Eval compare", icon: "chart" },
     { id: "router", label: "Router", icon: "zap" },
     { id: "diagnostics", label: lang === "vi" ? "Diagnostics" : "Diagnostics", icon: "bug", badge: errCount },
     { id: "updates", label: t.tabUpdates, icon: "refresh" },
@@ -1206,6 +1208,9 @@ export function SettingsModal() {
               </>
             )}
 
+            {tab === "audit" && <AuditPanel lang={lang} />}
+            {tab === "eval" && <EvalPanel lang={lang} />}
+
             {tab === "router" && (
               <>
                 <div className="section-label">{t.permSection}</div>
@@ -1719,4 +1724,171 @@ function cleanModels(providers: ProviderConfig[]) {
     }
   }
   return pairs;
+}
+
+// ---------- Permission audit viewer ----------
+function AuditPanel({ lang }: { lang: "vi" | "en" }) {
+  const [lines, setLines] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    readAuditLog(500)
+      .then(setLines)
+      .catch(() => setLines([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const f = filter.trim().toLowerCase();
+  const shown = f
+    ? lines.filter((l) => l.toLowerCase().includes(f))
+    : lines;
+
+  return (
+    <>
+      <div className="section-label">
+        {lang === "vi"
+          ? "Nhật ký cấp quyền (audit.log, mới nhất ở cuối)"
+          : "Permission audit log (audit.log, newest last)"}
+      </div>
+      <label className="field">
+        <span>{lang === "vi" ? "Lọc (session / tool / quyết định)" : "Filter (session / tool / decision)"}</span>
+        <input
+          className="full"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="write · always · denied"
+        />
+      </label>
+      {loading && <div className="provider-hint">…</div>}
+      {!loading && shown.length === 0 && (
+        <div className="provider-hint">
+          {lang === "vi"
+            ? "Chưa có quyết định nào được ghi."
+            : "No permission decisions recorded yet."}
+        </div>
+      )}
+      <div className="audit-list" style={{ maxHeight: 320, overflowY: "auto", display: "grid", gap: 4 }}>
+        {shown.map((l, i) => (
+          <code
+            key={i}
+            style={{ fontSize: 11, whiteSpace: "pre-wrap", wordBreak: "break-all" }}
+          >
+            {l}
+          </code>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// ---------- Eval compare dashboard ----------
+function EvalPanel({ lang }: { lang: "vi" | "en" }) {
+  const [folder, setFolder] = useState("");
+  const [models, setModels] = useState("");
+  const [results, setResults] = useState<Record<string, EvalResultRow[]> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async () => {
+    if (!folder.trim() || !models.trim()) return;
+    setBusy(true);
+    setError(null);
+    setResults(null);
+    try {
+      const list = models
+        .split(",")
+        .map((m) => m.trim())
+        .filter(Boolean);
+      setResults(await runEvalCompare(folder.trim(), list));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="section-label">
+        {lang === "vi"
+          ? "So sánh model trên cùng bộ scenario (eval_compare)"
+          : "Compare models on the same scenarios (eval_compare)"}
+      </div>
+      <label className="field">
+        <span>{lang === "vi" ? "Thư mục scenario (*.json)" : "Scenario folder (*.json)"}</span>
+        <input
+          className="full"
+          value={folder}
+          onChange={(e) => setFolder(e.target.value)}
+          placeholder="C:/path/to/eval-scenarios"
+        />
+      </label>
+      <label className="field">
+        <span>{lang === "vi" ? "Model (phân tách bằng dấu phẩy)" : "Models (comma separated)"}</span>
+        <input
+          className="full"
+          value={models}
+          onChange={(e) => setModels(e.target.value)}
+          placeholder="claude-sonnet-4-5, gpt-4.1"
+        />
+      </label>
+      <button className="btn primary" type="button" disabled={busy} onClick={run}>
+        {busy
+          ? lang === "vi"
+            ? "Đang chạy…"
+            : "Running…"
+          : lang === "vi"
+            ? "Chạy so sánh"
+            : "Run comparison"}
+      </button>
+      {error && <div className="provider-hint">{error}</div>}
+      {results &&
+        Object.entries(results).map(([model, rows]) => {
+          const passed = rows.filter((r) => r.passed).length;
+          const tokens = rows.reduce(
+            (acc, r) => acc + r.prompt_tokens + r.completion_tokens,
+            0,
+          );
+          const secs = rows.reduce((acc, r) => acc + r.duration_secs, 0);
+          return (
+            <div key={model} style={{ marginTop: 14 }}>
+              <div className="section-label">
+                {model} — {passed}/{rows.length}{" "}
+                {lang === "vi" ? "pass" : "passed"} · {tokens} tok ·{" "}
+                {secs.toFixed(1)}s
+              </div>
+              <table style={{ width: "100%", fontSize: 12, borderCollapse: "collapse" }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "left" }}>scenario</th>
+                    <th>{lang === "vi" ? "kết quả" : "result"}</th>
+                    <th>s</th>
+                    <th>tok</th>
+                    <th style={{ textAlign: "left" }}>error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.name} style={{ borderTop: "1px solid var(--border)" }}>
+                      <td style={{ padding: "3px 6px" }}>{r.name}</td>
+                      <td style={{ textAlign: "center" }}>
+                        {r.passed ? "✅" : "❌"}
+                      </td>
+                      <td style={{ textAlign: "center" }}>{r.duration_secs.toFixed(1)}</td>
+                      <td style={{ textAlign: "center" }}>
+                        {r.prompt_tokens + r.completion_tokens}
+                      </td>
+                      <td style={{ color: "var(--muted)", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {r.error ?? ""}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })}
+    </>
+  );
 }

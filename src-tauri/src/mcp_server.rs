@@ -19,6 +19,10 @@ const SHELL_TOOLS: [&str; 1] = ["bash"];
 pub struct McpConfig {
     pub allow_write: bool,
     pub allow_shell: bool,
+    /// "off" (default) or "workspace" — passed to tools::execute for bash so
+    /// an external MCP caller can be confined to the working directory with
+    /// `bytwcode mcp-serve --mcp-sandbox workspace`.
+    pub sandbox: String,
 }
 
 fn exposed(cfg: &McpConfig) -> Vec<&'static str> {
@@ -124,7 +128,7 @@ async fn tools_call(params: Option<&Value>, cfg: &McpConfig) -> Result<Value, St
         .unwrap_or_else(|_| ".".to_string());
 
     let raw = args_pretty(&arguments);
-    let result = crate::tools::execute(name, &arguments, &cwd, false, "off", &[]).await;
+    let result = crate::tools::execute(name, &arguments, &cwd, false, &cfg.sandbox, &[]).await;
     let (text, is_error) = match result {
         Ok(out) => (out, false),
         Err(e) => (e, true),

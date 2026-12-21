@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
-import type { ContextDiagnostics } from "./types";
+import type { ContextDiagnostics, EvalResultRow } from "./types";
 import {
   isPermissionGranted,
   requestPermission,
@@ -214,6 +214,19 @@ let errorTimer: ReturnType<typeof setTimeout> | null = null;
  * or unavailable. */
 let notifRequested = false;
 let updateTimer: number | undefined;
+
+/** Reads the append-only permission audit log (newest last). */
+export async function readAuditLog(limit = 500): Promise<string[]> {
+  return invoke<string[]>("read_audit_log", { limit });
+}
+
+/** Runs the same eval scenarios once per model and returns per-model rows. */
+export async function runEvalCompare(
+  folder: string,
+  models: string[],
+): Promise<Record<string, EvalResultRow[]>> {
+  return invoke<Record<string, EvalResultRow[]>>("eval_compare", { folder, models });
+}
 
 export async function notifyOS(title: string, body: string): Promise<void> {
   try {

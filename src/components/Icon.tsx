@@ -51,7 +51,9 @@ export type IconName =
   | "calendar"
   | "database"
   | "link"
-  | "archive";
+  | "archive"
+  | "scroll"
+  | "chart";
 
 const PATHS: Record<IconName, ReactNode> = {
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />,
@@ -149,6 +151,8 @@ const PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   plug: <path d="M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4" />,
+  scroll: <path d="M6 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM9 9h7M9 13h7M9 17h4" />,
+  chart: <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />,
   code: <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13 5l-2 14" />,
   trash: (
     <>

@@ -9,6 +9,11 @@ fn main() {
         let cfg = bytwcode_lib::mcp_server::McpConfig {
             allow_write: args.iter().any(|a| a == "--mcp-allow-write"),
             allow_shell: args.iter().any(|a| a == "--mcp-allow-shell"),
+            sandbox: args
+                .iter()
+                .position(|a| a == "--mcp-sandbox")
+                .and_then(|i| args.get(i + 1).cloned())
+                .unwrap_or_else(|| "off".to_string()),
         };
         bytwcode_lib::mcp_server::run_stdio(cfg);
         return;

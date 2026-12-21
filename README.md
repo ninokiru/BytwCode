@@ -76,7 +76,7 @@ file, chạy lệnh, tự kiểm tra — và **hỏi bạn trước** khi làm g
 ┌─────────── UI (React/TS, webview) ───────────┐
 │  Sidebar  TopBar  Chat  Composer  Modals     │
 └──────────────┬───────────────────────────────┘
-               │ Tauri IPC (29 commands + 11 events)
+               │ Tauri IPC (44 commands + 13 events)
 ┌──────────────┴───────────────────────────────┐
 │                CORE (Rust)                   │
 │  Agent loop ── Providers (SSE streaming)     │

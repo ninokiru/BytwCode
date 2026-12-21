@@ -1394,3 +1394,21 @@ pub async fn run_scenarios(
     }
     Ok(results)
 }
+
+/// Reads the append-only permission audit log (last `limit` lines, newest
+/// last). Powers the Security tab's audit viewer in Settings.
+#[tauri::command]
+pub async fn read_audit_log(app: AppHandle, limit: Option<u32>) -> Result<Vec<String>, String> {
+    let dir = store::data_dir(&app)?;
+    let text = std::fs::read_to_string(dir.join("audit.log")).unwrap_or_default();
+    let mut lines: Vec<String> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.to_string())
+        .collect();
+    let lim = limit.unwrap_or(500).max(1) as usize;
+    if lines.len() > lim {
+        lines = lines.split_off(lines.len() - lim);
+    }
+    Ok(lines)
+}

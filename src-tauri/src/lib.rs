@@ -20,6 +20,7 @@ mod project;
 mod providers;
 mod router;
 mod secrets;
+mod shell;
 mod search;
 mod store;
 mod terminal;
@@ -128,6 +129,7 @@ pub fn run() {
             commands::switch_project,
             commands::eval_run,
             commands::eval_compare,
+            commands::read_audit_log,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -67,27 +67,12 @@ pub fn run_tool_hook(cwd: &str, kind: &str, tool: &str, status: &str) -> Option<
     if cmd.is_empty() {
         return None;
     }
-    #[cfg(windows)]
-    let mut command = {
-        let mut c = std::process::Command::new("cmd");
-        c.arg("/C").arg(cmd);
-        c
-    };
-    #[cfg(not(windows))]
-    let mut command = {
-        let mut c = std::process::Command::new("sh");
-        c.arg("-c").arg(cmd);
-        c
-    };
+    let mut command = crate::shell::shell_command(cmd);
     command.current_dir(cwd);
     command.env("BYTW_TOOL", tool);
     command.env("BYTW_TOOL_STATUS", status);
     command.env("BYTW_SESSION", "1");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
+    crate::shell::no_window(&mut command);
     // Real 10s timeout: a hung hook must never stall the agent loop.
     let Ok(mut child) = command
         .stdout(Stdio::piped())

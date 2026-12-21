@@ -55,6 +55,12 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **Expansion round** — shared cross-platform shell module (shell.rs: cmd /C
+  + CREATE_NO_WINDOW vs sh -c) used by hooks, jobs and MCP stdio servers;
+  persistent MCP connection pool with crash detection + one-shot reconnect;
+  mcp-serve --mcp-sandbox workspace flag; permission audit viewer and an
+  eval-compare dashboard in Settings (read_audit_log command); README
+  command/event counts synced.
 - **Bug-fix round (code review)** — OpenAI usage no longer double-sent on
   [DONE]; multi-project reads no longer blocked by the TOCTOU recheck;
   mcp-serve returns proper JSON-RPC 2.0 top-level errors; tool hooks are
