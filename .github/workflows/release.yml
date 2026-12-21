@@ -216,10 +216,14 @@ jobs:
         env:
           SIGN_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          printf '%s' "$SIGN_KEY" > "$RUNNER_TEMP/bytw-sign.key"
           SETUP="src-tauri/target/installer/BytwCode_${{ needs.check-version.outputs.version }}_x64-setup.exe"
-          npx tauri signer sign --password "" -k "$RUNNER_TEMP/bytw-sign.key" "$SETUP"
-          rm -f "$RUNNER_TEMP/bytw-sign.key"
+          # tauri signer -k expects the base64 key BODY (it base64-decodes the
+          # argument directly — a file path fails with "Invalid symbol 58").
+          # The secret is a minisign box: comment line + base64 body.
+          KEY_BODY="$(printf '%s' "$SIGN_KEY" | grep -v '^untrusted comment' | tr -d '\r\n\n')"
+          npx tauri signer sign --password "" -k "$KEY_BODY" "$SETUP"
+          [ -f "$SETUP.sig" ] || { echo "signer produced no signature"; exit 1; }
+          head -c 80 "$SETUP.sig"; echo
 
       # 5. Generate latest.json (version, tag, pub_date, url, sha256, sig).
       - name: Generate update manifest
