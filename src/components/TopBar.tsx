@@ -12,12 +12,16 @@ export function TopBar({
   onToggleDiff,
   workspaceOpen,
   onToggleWorkspace,
+  terminalOpen,
+  onToggleTerminal,
 }: {
   onOpenPalette: () => void;
   diffOpen?: boolean;
   onToggleDiff?: () => void;
   workspaceOpen?: boolean;
   onToggleWorkspace?: () => void;
+  terminalOpen?: boolean;
+  onToggleTerminal?: () => void;
 }) {
   const t = useT();
   const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
@@ -434,6 +438,16 @@ export function TopBar({
           onChange={(provider, model) => setSelectedModel({ provider, model })}
         />
 
+        {sid && onToggleTerminal && (
+          <button
+            type="button"
+            className={`icon-btn${terminalOpen ? " active" : ""}`}
+            title="Terminal"
+            onClick={onToggleTerminal}
+          >
+            <Icon name="terminal" size={15} />
+          </button>
+        )}
         {sid && onToggleWorkspace && (
           <button
             type="button"

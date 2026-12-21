@@ -77,6 +77,10 @@ All notable changes to **BytwCode** — latest first.
 - **Self-update polish** — the updater (auto-check at startup, signed
   downloads with progress, passive install + relaunch, Settings → Updates
   panel) now also re-checks every 6 hours while the app is open.
+- **Integrated terminal** — a real PTY terminal docked under the chat
+  (xterm.js + ConPTY): PowerShell/cmd in the project folder, base64-streamed
+  output, resize-aware, whole tree killed with the app. Toggle from the top
+  bar.
 - **Verification Engine: auto-review pass** — after edits pass the checks,
   a reviewer subagent inspects the turn's diff (Settings toggle, off by
   default); blocking findings are fed back so the agent fixes them before

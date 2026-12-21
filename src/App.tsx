@@ -12,6 +12,7 @@ import { Palette } from "./components/Palette";
 import { DiffDrawer } from "./components/DiffDrawer";
 import { AgentWorkspace } from "./components/AgentWorkspace";
 import { Icon } from "./components/Icon";
+import { TerminalPanel } from "./components/TerminalPanel";
 
 export default function App() {
   const init = useStore((s) => s.init);
@@ -29,6 +30,9 @@ export default function App() {
   const thinkLevel = useStore((s) => s.thinkLevel);
   const setThinkLevel = useStore((s) => s.setThinkLevel);
   const newSession = useStore((s) => s.newSession);
+  const terminalOpen = useStore((s) => s.terminalOpen);
+  const toggleTerminal = useStore((s) => s.toggleTerminal);
+  const activeSession = useStore((s) => (s.activeId ? s.data[s.activeId]?.session : undefined));
   const openSettings = useStore((s) => s.openSettings);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [rightPanel, setRightPanel] = useState<"none" | "diff" | "workspace">("none");
@@ -116,9 +120,16 @@ export default function App() {
           onToggleDiff={() => setRightPanel((p) => (p === "diff" ? "none" : "diff"))}
           workspaceOpen={rightPanel === "workspace"}
           onToggleWorkspace={() => setRightPanel((p) => (p === "workspace" ? "none" : "workspace"))}
+          terminalOpen={terminalOpen}
+          onToggleTerminal={toggleTerminal}
         />
         <UpdateBanner />
-        <Chat />
+        <div className="chat-column">
+          <Chat />
+          {terminalOpen && (
+            <TerminalPanel cwd={activeSession?.cwd ?? null} onClose={toggleTerminal} />
+          )}
+        </div>
       </div>
       {rightPanel !== "none" && (
         <div

@@ -1,3 +1,5 @@
+use tauri::Manager;
+
 mod agent;
 mod agents;
 mod capabilities;
@@ -18,6 +20,7 @@ mod providers;
 mod router;
 mod secrets;
 mod store;
+mod terminal;
 mod tools;
 
 use std::collections::HashMap;
@@ -46,6 +49,8 @@ pub struct AppState {
     /// Agent orchestrator: session → task id → state (background subagents
     /// with dependency tracking).
     pub orchestrator: Mutex<HashMap<String, HashMap<String, crate::orchestrator::TaskState>>>,
+    /// Integrated terminal PTY sessions, keyed by terminal id.
+    pub terminals: crate::terminal::TerminalMap,
 }
 
 impl AppState {
@@ -60,6 +65,7 @@ impl AppState {
             tool_repeats: Mutex::new(HashMap::new()),
             jobs: std::sync::Arc::new(Mutex::new(HashMap::new())),
             orchestrator: Mutex::new(HashMap::new()),
+            terminals: std::sync::Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -108,7 +114,18 @@ pub fn run() {
             commands::resume_turn,
             commands::hide_session,
             commands::export_session,
+            commands::terminal_create,
+            commands::terminal_write,
+            commands::terminal_resize,
+            commands::terminal_close,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    crate::terminal::close_all(&state.terminals);
+                }
+            }
+        });
 }

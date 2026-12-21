@@ -949,3 +949,50 @@ pub async fn export_session(app: AppHandle, id: String) -> Result<String, String
     }
     Ok(out)
 }
+
+// ---------- Integrated terminal ----------
+
+#[tauri::command]
+pub async fn terminal_create(
+    app: AppHandle,
+    state: S<'_>,
+    cwd: Option<String>,
+    cols: Option<u16>,
+    rows: Option<u16>,
+) -> Result<String, String> {
+    let dir = match cwd {
+        Some(c) if !c.trim().is_empty() => c,
+        _ => crate::store::last_cwd(&app).unwrap_or_else(crate::store::home_dir),
+    };
+    crate::terminal::create(
+        &state.terminals,
+        &app,
+        &dir,
+        cols.unwrap_or(80),
+        rows.unwrap_or(24),
+    )
+}
+
+#[tauri::command]
+pub async fn terminal_write(
+    state: S<'_>,
+    id: String,
+    data: String,
+) -> Result<(), String> {
+    crate::terminal::write(&state.terminals, &id, &data)
+}
+
+#[tauri::command]
+pub async fn terminal_resize(
+    state: S<'_>,
+    id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    crate::terminal::resize(&state.terminals, &id, cols, rows)
+}
+
+#[tauri::command]
+pub async fn terminal_close(state: S<'_>, id: String) -> Result<(), String> {
+    crate::terminal::close(&state.terminals, &id)
+}

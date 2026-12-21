@@ -138,6 +138,7 @@ interface Store {
   questionReq: QuestionRequest | null;
   respondQuestion: (answer: string) => void;
   settingsOpen: boolean;
+  terminalOpen: boolean;
   usageOpen: boolean;
   sidebarOpen: boolean;
   starredIds: string[];
@@ -195,6 +196,7 @@ interface Store {
   checkUpdate: () => Promise<void>;
   installUpdate: () => Promise<void>;
   openSettings: () => void;
+  toggleTerminal: () => void;
   openUsage: () => void;
   closeUsage: () => void;
   closeSettings: () => void;
@@ -234,6 +236,7 @@ export const useStore = create<Store>()((set, get) => ({
   permissionReq: null,
   questionReq: null,
   settingsOpen: false,
+  terminalOpen: false,
   usageOpen: false,
   sidebarOpen: detectSidebarOpen(),
   starredIds: detectStarred(),
@@ -905,6 +908,7 @@ export const useStore = create<Store>()((set, get) => ({
   },
 
   openSettings: () => set({ settingsOpen: true }),
+  toggleTerminal: () => set((st) => ({ terminalOpen: !st.terminalOpen })),
   openUsage: () => set({ usageOpen: true }),
   closeUsage: () => set({ usageOpen: false }),
   closeSettings: () => set({ settingsOpen: false }),
