@@ -4977,3 +4977,52 @@ button:disabled {
 .terminal-host .xterm {
   height: 100%;
 }
+
+/* ===== Multi-project chips ===== */
+.projects-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.project-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 4px 2px 6px;
+  font-size: 11px;
+  background: var(--secondary, rgb(0 0 0 / 4%));
+}
+.project-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+.project-switch:hover {
+  opacity: 0.8;
+}
+.project-remove {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  padding: 1px;
+  border-radius: 999px;
+}
+.project-remove:hover {
+  color: var(--destructive);
+  background: var(--secondary);
+}
+.project-add {
+  border: 1px dashed var(--border);
+}

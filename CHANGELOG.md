@@ -52,6 +52,9 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Multi-project workspace** — a session can register several project
+  folders (top-bar chips: add / switch primary / remove). Tools may touch
+  any registered root; the workspace confinement check enforces all of them.
 - **Git worktree isolation for parallel agents** — `task` accepts
   `worktree: true`: the subagent runs in an isolated worktree
   (`branch bytw/task-<id>`), and on success the branch is merged back into

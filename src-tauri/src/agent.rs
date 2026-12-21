@@ -971,6 +971,8 @@ struct ExecCtx {
     thinking_budget: u32,
     /// Snapshot of Settings taken at turn start (MCP servers, search key, per-agent models).
     settings: crate::models::Settings,
+    /// Workspace roots: primary cwd + registered extra projects.
+    roots: Vec<String>,
 }
 
 async fn exec_tool(
@@ -1389,6 +1391,7 @@ async fn exec_tool(
         &ctx.cwd,
         !ctx.settings.allow_outside_workspace,
         tools::bash::sandbox_mode_or_default(&ctx.settings.sandbox_mode),
+        &ctx.roots,
     )
     .await;
     if repeats >= 3 {
@@ -1632,6 +1635,7 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
         context_limit: parent.context_limit,
         thinking_budget: parent.thinking_budget,
         settings: parent.settings.clone(),
+        roots: parent.roots.clone(),
     };
 
     let progress_base = json!({ "session": parent.sid, "id": task_id });
@@ -1942,6 +1946,10 @@ pub async fn run_turn(
             }
         }
         let cwd = session.cwd.clone();
+        let roots: Vec<String> = [cwd.clone()]
+            .into_iter()
+            .chain(session.projects.iter().cloned())
+            .collect();
         let repo_map = crate::index::repo_map(&app, &cwd, 2048);
         let mut system = with_project_rules(system_prompt(&cwd, &agent_def), &cwd, repo_map.as_deref());
         if settings.router_mode == "smart" {
@@ -2221,6 +2229,7 @@ pub async fn run_turn(
             context_limit,
             thinking_budget,
             settings: settings.clone(),
+            roots: roots.clone(),
         };
 
         let mut results: Vec<Block> = Vec::new();
@@ -2540,6 +2549,7 @@ pub async fn run_turn(
                         &cwd,
                         true,
                         tools::bash::sandbox_mode_or_default(&settings.sandbox_mode),
+                        &roots,
                     )
                     .await;
                     let body = match check {
@@ -2612,6 +2622,7 @@ pub async fn run_turn(
                     context_limit,
                     thinking_budget,
                     settings: settings.clone(),
+                    roots: roots.clone(),
                 };
                 let review = run_task(
                     &review_ctx,

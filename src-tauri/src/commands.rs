@@ -88,6 +88,7 @@ pub async fn create_session(app: AppHandle, cwd: Option<String>) -> Result<Sessi
         todos: Vec::new(),
         usage: Default::default(),
         hidden: false,
+        projects: Vec::new(),
     };
     store::save_session(&app, &session)?;
     Ok(session)
@@ -995,4 +996,49 @@ pub async fn terminal_resize(
 #[tauri::command]
 pub async fn terminal_close(state: S<'_>, id: String) -> Result<(), String> {
     crate::terminal::close(&state.terminals, &id)
+}
+
+// ---------- Multi-project workspace ----------
+
+/// Registers an extra workspace root on the session (multi-project).
+#[tauri::command]
+pub async fn add_project(app: AppHandle, id: String, path: String) -> Result<Session, String> {
+    let mut session = store::load_session(&app, &id)?.ok_or("session not found")?;
+    let canonical = path.trim_end_matches(|c| c == '\\' || c == '/').to_string();
+    if canonical == session.cwd {
+        return Ok(session);
+    }
+    if !session.projects.contains(&canonical) {
+        session.projects.push(canonical);
+        session.updated_at = crate::models::now_rfc3339();
+        store::save_session(&app, &session)?;
+    }
+    Ok(session)
+}
+
+/// Removes an extra workspace root (never the primary cwd).
+#[tauri::command]
+pub async fn remove_project(app: AppHandle, id: String, path: String) -> Result<Session, String> {
+    let mut session = store::load_session(&app, &id)?.ok_or("session not found")?;
+    session.projects.retain(|p| *p != path);
+    session.updated_at = crate::models::now_rfc3339();
+    store::save_session(&app, &session)?;
+    Ok(session)
+}
+
+/// Promotes an extra project to primary cwd (old primary becomes a project).
+#[tauri::command]
+pub async fn switch_project(app: AppHandle, id: String, path: String) -> Result<Session, String> {
+    let mut session = store::load_session(&app, &id)?.ok_or("session not found")?;
+    if session.cwd == path {
+        return Ok(session);
+    }
+    let old = std::mem::replace(&mut session.cwd, path.clone());
+    session.projects.retain(|p| *p != path);
+    if !session.projects.contains(&old) {
+        session.projects.push(old);
+    }
+    session.updated_at = crate::models::now_rfc3339();
+    store::save_session(&app, &session)?;
+    Ok(session)
 }

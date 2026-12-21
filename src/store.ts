@@ -177,6 +177,9 @@ interface Store {
   removeSession: (id: string) => Promise<void>;
   renameSession: (id: string, title: string) => Promise<void>;
   hideSession: (id: string, hidden: boolean) => Promise<void>;
+  addProject: (id: string, path: string) => Promise<void>;
+  removeProject: (id: string, path: string) => Promise<void>;
+  switchProject: (id: string, path: string) => Promise<void>;
   exportSession: (id: string) => Promise<void>;
   changeCwd: () => Promise<void>;
   send: (
@@ -656,6 +659,21 @@ export const useStore = create<Store>()((set, get) => ({
           ? { ...st.data, [id]: { ...st.data[id], session: { ...st.data[id].session, hidden } } }
           : st.data,
     }));
+  },
+
+  addProject: async (id, path) => {
+    const session = await invoke<Session>("add_project", { id, path });
+    set((st) => ({ data: { ...st.data, [id]: { ...st.data[id], session } } }));
+    await get().refreshSessions();
+  },
+  removeProject: async (id, path) => {
+    const session = await invoke<Session>("remove_project", { id, path });
+    set((st) => ({ data: { ...st.data, [id]: { ...st.data[id], session } } }));
+  },
+  switchProject: async (id, path) => {
+    const session = await invoke<Session>("switch_project", { id, path });
+    set((st) => ({ data: { ...st.data, [id]: { ...st.data[id], session } } }));
+    await get().refreshSessions();
   },
 
   exportSession: async (id) => {

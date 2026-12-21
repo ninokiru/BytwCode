@@ -339,12 +339,21 @@ pub async fn execute(
     cwd: &str,
     restrict: bool,
     sandbox_mode: &str,
+    extra_roots: &[String],
 ) -> Result<String, String> {
+    let extra: Vec<std::path::PathBuf> =
+        extra_roots.iter().map(std::path::PathBuf::from).collect();
     let out = match name {
-        "read" => fs::read_file(input, cwd, restrict).await,
-        "write" => fs::write_file(input, cwd, restrict).await,
-        "edit" => fs::edit_file(input, cwd, restrict).await,
-        "multi_edit" => fs::multi_edit(input, cwd, restrict).await,
+        "read" => fs::read_file(input, cwd, &extra, restrict).await,
+        "write" => fs::write_file(input, cwd, &extra, restrict).await,
+        "edit" => fs::edit_file(input, cwd, &extra, restrict).await,
+        "multi_edit" => fs::multi_edit(
+            input,
+            cwd,
+            &extra,
+            restrict,
+        )
+        .await,
         "bash" => bash::run_command(input, cwd, sandbox_mode).await,
         "bash_bg" | "job_list" | "job_output" | "job_wait" | "job_cancel" => {
             Err("job tools are handled by the agent loop".to_string())
@@ -352,9 +361,9 @@ pub async fn execute(
         // Handled by the agent loop (pauses for a human answer) before this
         // dispatcher is ever reached.
         "ask_user" => Err("ask_user is handled by the agent loop".to_string()),
-        "glob" => fs::glob_files(input, cwd, restrict).await,
-        "grep" => fs::grep_files(input, cwd, restrict).await,
-        "list" => fs::list_dir(input, cwd, restrict).await,
+        "glob" => fs::glob_files(input, cwd, &extra, restrict).await,
+        "grep" => fs::grep_files(input, cwd, &extra, restrict).await,
+        "list" => fs::list_dir(input, cwd, &extra, restrict).await,
         "fetch" => net::fetch_url(input).await,
         other => return Err(format!("Unknown tool: {other}")),
     };
@@ -441,7 +450,7 @@ mod integration_tests {
     }
 
     async fn run(name: &str, input: Value, cwd: &std::path::Path) -> Result<String, String> {
-        execute(name, &input, cwd.to_str().unwrap(), true, "off").await
+        execute(name, &input, cwd.to_str().unwrap(), true, "off", &[]).await
     }
 
     #[tokio::test]

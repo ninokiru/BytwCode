@@ -44,21 +44,47 @@ fn canonical_target(p: &Path) -> Result<PathBuf, String> {
     Ok(base)
 }
 
-fn ensure_inside(cwd: &str, p: &Path, restrict: bool) -> Result<(), String> {
+/// Workspace roots: the primary cwd plus any extra project roots registered
+/// on the session (multi-project workspace).
+pub type Roots = Vec<std::path::PathBuf>;
+
+fn roots(cwd: &str, extra: &Roots) -> Roots {
+    let mut v = vec![std::path::PathBuf::from(cwd)];
+    for e in extra {
+        if !e.as_os_str().is_empty() && !v.contains(e) {
+            v.push(e.clone());
+        }
+    }
+    v
+}
+
+fn ensure_inside_roots(roots: &Roots, p: &Path, restrict: bool) -> Result<(), String> {
     if !restrict {
         return Ok(());
     }
-    let root = std::fs::canonicalize(cwd)
-        .map_err(|e| format!("cannot resolve working directory {cwd}: {e}"))?;
     let target = canonical_target(p)?;
-    if !target.starts_with(&root) {
+    let mut inside = false;
+    let mut shown = String::new();
+    for root in roots {
+        let root_canon = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+        if target.starts_with(&root_canon) || target == root_canon {
+            inside = true;
+            break;
+        }
+        shown = root_canon.display().to_string();
+    }
+    if !inside {
         return Err(format!(
-            "Path '{}' is outside the session workspace ({}). Enable 'Allow outside workspace' in Settings to permit it.",
+            "Path '{}' is outside the session workspaces ({}). Add the folder as a project or enable 'Allow outside workspace' in Settings.",
             p.display(),
-            root.display()
+            if shown.is_empty() { roots.first().map(|r| r.display().to_string()).unwrap_or_default() } else { shown }
         ));
     }
     Ok(())
+}
+
+fn ensure_inside(cwd: &str, p: &Path, restrict: bool) -> Result<(), String> {
+    ensure_inside_roots(&vec![std::path::PathBuf::from(cwd)], p, restrict)
 }
 
 /// TOCTOU hardening: re-resolve the path (following any symlink that may have
@@ -82,10 +108,10 @@ fn is_ignored(rel: &Path) -> bool {
         .any(|c| IGNORED_DIRS.contains(&c.as_os_str().to_string_lossy().as_ref()))
 }
 
-pub async fn read_file(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
+pub async fn read_file(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -> Result<String, String> {
     let path = req_str(input, "path")?;
     let p = resolve(cwd, &path)?;
-    ensure_inside(cwd, &p, restrict)?;
+    ensure_inside_roots(&roots(cwd, extra), &p, restrict)?;
     let content = tokio::fs::read(&p)
         .await
         .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
@@ -143,11 +169,11 @@ pub async fn read_file(input: &Value, cwd: &str, restrict: bool) -> Result<Strin
     Ok(out)
 }
 
-pub async fn write_file(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
+pub async fn write_file(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -> Result<String, String> {
     let path = req_str(input, "path")?;
     let content = req_str(input, "content")?;
     let p = resolve(cwd, &path)?;
-    ensure_inside(cwd, &p, restrict)?;
+    ensure_inside_roots(&roots(cwd, extra), &p, restrict)?;
     if let Some(parent) = p.parent() {
         tokio::fs::create_dir_all(parent)
             .await
@@ -165,13 +191,13 @@ pub async fn write_file(input: &Value, cwd: &str, restrict: bool) -> Result<Stri
     Ok(format!("Wrote {} bytes to {}", content.len(), p.display()))
 }
 
-pub async fn edit_file(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
+pub async fn edit_file(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -> Result<String, String> {
     let path = req_str(input, "path")?;
     let old = req_str(input, "old_string")?;
     let new = req_str(input, "new_string")?;
     let replace_all = opt_bool(input, "replace_all");
     let p = resolve(cwd, &path)?;
-    ensure_inside(cwd, &p, restrict)?;
+    ensure_inside_roots(&roots(cwd, extra), &p, restrict)?;
     let content = tokio::fs::read_to_string(&p)
         .await
         .map_err(|e| format!("cannot read {}: {e}", p.display()))?;
@@ -206,7 +232,7 @@ pub async fn edit_file(input: &Value, cwd: &str, restrict: bool) -> Result<Strin
 /// Applies several `{path, old_string, new_string, replace_all?}` edits in one
 /// call. Every edit is staged in memory first, so a single bad edit aborts
 /// the whole batch without touching any file.
-pub async fn multi_edit(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
+pub async fn multi_edit(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -> Result<String, String> {
     let edits = input
         .get("edits")
         .and_then(|v| v.as_array())
@@ -222,7 +248,7 @@ pub async fn multi_edit(input: &Value, cwd: &str, restrict: bool) -> Result<Stri
         let new = req_str(e, "new_string").map_err(|m| format!("edits[{idx}]: {m}"))?;
         let replace_all = opt_bool(e, "replace_all");
         let p = resolve(cwd, &path)?;
-        ensure_inside(cwd, &p, restrict)?;
+        ensure_inside_roots(&roots(cwd, extra), &p, restrict)?;
         let key = p.to_string_lossy().to_string();
         let content = if let Some(c) = staged.get(&key) {
             c.clone()
@@ -308,7 +334,7 @@ pub async fn multi_edit(input: &Value, cwd: &str, restrict: bool) -> Result<Stri
 }
 
 /// Lists a directory (dirs first, then files) without descending into it.
-pub async fn list_dir(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
+pub async fn list_dir(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -> Result<String, String> {
     let rel = input
         .get("path")
         .and_then(|v| v.as_str())
@@ -316,7 +342,7 @@ pub async fn list_dir(input: &Value, cwd: &str, restrict: bool) -> Result<String
         .filter(|s| !s.is_empty())
         .unwrap_or(".");
     let p = resolve(cwd, rel)?;
-    ensure_inside(cwd, &p, restrict)?;
+    ensure_inside_roots(&roots(cwd, extra), &p, restrict)?;
     let mut rd = tokio::fs::read_dir(&p)
         .await
         .map_err(|e| format!("cannot list {}: {e}", p.display()))?;
@@ -366,7 +392,7 @@ pub async fn list_dir(input: &Value, cwd: &str, restrict: bool) -> Result<String
     Ok(out)
 }
 
-pub async fn glob_files(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
+pub async fn glob_files(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -> Result<String, String> {
     let pattern = req_str(input, "pattern")?;
     if restrict {
         let pat_path = Path::new(&pattern);
@@ -409,7 +435,7 @@ pub async fn glob_files(input: &Value, cwd: &str, restrict: bool) -> Result<Stri
     Ok(out.join("\n"))
 }
 
-pub async fn grep_files(input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
+pub async fn grep_files(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -> Result<String, String> {
     let pattern = req_str(input, "pattern")?;
     let include = input.get("include").and_then(|v| v.as_str()).map(String::from);
     let re = regex::Regex::new(&pattern).map_err(|e| format!("bad regex: {e}"))?;

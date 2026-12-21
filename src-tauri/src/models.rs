@@ -167,6 +167,10 @@ pub struct Session {
     /// Archived sessions stay on disk but are dimmed/grouped in the sidebar.
     #[serde(default)]
     pub hidden: bool,
+    /// Multi-project workspace: extra workspace roots the tools may touch
+    /// (the primary cwd is separate and stays first in tool resolution).
+    #[serde(default)]
+    pub projects: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

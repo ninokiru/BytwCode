@@ -31,6 +31,9 @@ export function TopBar({
   const selectedAgent = useStore((s) => s.selectedAgent);
   const setSelectedAgent = useStore((s) => s.setSelectedAgent);
   const changeCwd = useStore((s) => s.changeCwd);
+  const addProject = useStore((s) => s.addProject);
+  const removeProject = useStore((s) => s.removeProject);
+  const switchProject = useStore((s) => s.switchProject);
   const stop = useStore((s) => s.stop);
   const openSettings = useStore((s) => s.openSettings);
   const openUsage = useStore((s) => s.openUsage);
@@ -77,6 +80,7 @@ export function TopBar({
   const busy = data?.status === "running" || data?.status === "waiting_permission";
   const sid = data?.session.id ?? null;
   const cwd = data?.session.cwd ?? null;
+  const projects = data?.session.projects ?? [];
   const folder = cwd ? cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() : null;
   const grants = data?.session.grants ?? [];
   const usage: SessionUsage | undefined = data?.session.usage;
@@ -177,6 +181,45 @@ export function TopBar({
             <Icon name="folder" size={13} />
             <span className="cwd-name">{folder}</span>
           </button>
+        )}
+        {sid && (
+          <div className="projects-wrap">
+            {projects.map((p) => {
+              const pName = p.replace(/[\/]+$/, "").split(/[\/]/).pop() ?? p;
+              return (
+                <span key={p} className="project-chip" title={p}>
+                  <button
+                    type="button"
+                    className="project-switch"
+                    onClick={() => sid && void switchProject(sid, p)}
+                  >
+                    <Icon name="folder" size={11} /> {pName}
+                  </button>
+                  <button
+                    type="button"
+                    className="project-remove"
+                    title={t.close}
+                    onClick={() => sid && void removeProject(sid, p)}
+                  >
+                    <Icon name="close" size={9} />
+                  </button>
+                </span>
+              );
+            })}
+            <button
+              type="button"
+              className="icon-btn small project-add"
+              title={t.addProjectTitle}
+              onClick={() => {
+                void invoke<{ path: string | null } | string>("pick_folder").then((r) => {
+                  const path = typeof r === "string" ? r : r?.path;
+                  if (path && sid) void addProject(sid, path);
+                });
+              }}
+            >
+              <Icon name="plus" size={11} />
+            </button>
+          </div>
         )}
 
         {sid && (

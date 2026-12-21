@@ -118,6 +118,9 @@ pub fn run() {
             commands::terminal_write,
             commands::terminal_resize,
             commands::terminal_close,
+            commands::add_project,
+            commands::remove_project,
+            commands::switch_project,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -62,6 +62,8 @@ export interface Session {
   usage?: SessionUsage;
   /** Archived sessions stay on disk but are dimmed/grouped in the sidebar. */
   hidden?: boolean;
+  /** Multi-project workspace: extra roots the tools may touch. */
+  projects?: string[];
 }
 
 export interface CheckpointMeta {
