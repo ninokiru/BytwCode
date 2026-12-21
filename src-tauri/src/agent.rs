@@ -1084,7 +1084,7 @@ async fn exec_tool(
             }
         });
         return Ok(format!(
-            "Task '{tid}' submitted{} (subagent runs in the background). Read its report with task_result(id: "{tid}"), list with task_list.{}",
+            "Task '{tid}' submitted{} (subagent runs in the background). Read its report with task_result(id: {tid}), list with task_list.{}",
             if deps.is_empty() { "" } else { " — waiting for dependencies" },
             if background { "" } else { " NOTE: depends_on implies background execution." }
         ));
