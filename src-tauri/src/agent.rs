@@ -1014,9 +1014,11 @@ async fn exec_tool(
             return run_task(ctx, tid, tinput).await;
         }
 
-        // Orchestrated path: register, then run the whole orchestration
-        // (deps wait -> subagent -> statuses) on a blocking thread. run_task's
-        // future is not Send, so it must never enter tauri::spawn directly.
+        // Orchestrated path: register, then run the whole orchestration on a
+        // dedicated OS thread with its own current-thread runtime. run_task's
+        // future is not Send (guards across awaits inside exec_tool), which
+        // makes plain async spawns impossible — a blocking thread sidesteps
+        // the Send bound entirely while the main turn stays responsive.
         crate::orchestrator::register(
             &ctx.state.orchestrator,
             &ctx.sid,
@@ -1025,42 +1027,79 @@ async fn exec_tool(
             tinput.get("subagent_type").and_then(|v| v.as_str()).unwrap_or("general"),
             &deps,
         );
-        let state2 = ctx.state.clone();
-        let state3 = ctx.state.clone();
-        let sid2 = ctx.sid.clone();
-        let sid3 = ctx.sid.clone();
-        let task_id2 = tid.to_string();
         let task_ctx2 = ctx.clone();
+        let task_id2 = tid.to_string();
         let task_input2 = tinput.clone();
         let deps2 = deps.clone();
-        tauri::async_runtime::spawn(async move {
-            let report = tauri::async_runtime::spawn_blocking(move || {
-                tauri::async_runtime::block_on(Box::pin(run_orchestrated(
-                    state2,
-                    sid2,
-                    task_ctx2,
-                    task_id2,
-                    task_input2,
-                    deps2,
-                )))
-            })
-            .await
-            .unwrap_or_else(|e| Err(format!("task worker crashed: {e}")));
+        let state2 = ctx.state.clone();
+        let sid2 = ctx.sid.clone();
+        std::thread::spawn(move || {
+            let rt = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt,
+                Err(e) => {
+                    crate::orchestrator::set_status(
+                        &state2.orchestrator,
+                        &sid2,
+                        &task_id2,
+                        "failed",
+                        Some(format!("task worker runtime: {e}")),
+                    );
+                    return;
+                }
+            };
+            let report = rt.block_on(Box::pin(async move {
+                crate::orchestrator::set_status(
+                    &state2.orchestrator,
+                    &sid2,
+                    &task_id2,
+                    "waiting_deps",
+                    None,
+                );
+                let failed = crate::orchestrator::wait_for(
+                    &state2.orchestrator,
+                    &sid2,
+                    &deps2,
+                    1800,
+                )
+                .await;
+                if !failed.is_empty() {
+                    let msg = format!("dependencies failed: {}", failed.join(", "));
+                    crate::orchestrator::set_status(
+                        &state2.orchestrator,
+                        &sid2,
+                        &task_id2,
+                        "failed",
+                        Some(msg.clone()),
+                    );
+                    return Err(msg);
+                }
+                crate::orchestrator::set_status(
+                    &state2.orchestrator,
+                    &sid2,
+                    &task_id2,
+                    "running",
+                    None,
+                );
+                run_task(&task_ctx2, &task_id2, &task_input2).await
+            }));
             match report {
                 Ok(rep) => {
                     crate::orchestrator::set_status(
-                        &state3.orchestrator,
-                        &sid3,
-                        &task_id,
+                        &state2.orchestrator,
+                        &sid2,
+                        &task_id2,
                         "done",
                         Some(rep),
                     );
                 }
                 Err(e) => {
                     crate::orchestrator::set_status(
-                        &state3.orchestrator,
-                        &sid3,
-                        &task_id,
+                        &state2.orchestrator,
+                        &sid2,
+                        &task_id2,
                         "failed",
                         Some(e),
                     );
@@ -1468,36 +1507,6 @@ async fn write_todos(ctx: &ExecCtx, input: &Value) -> Result<String, String> {
 
 /// Runs a subagent (`task` tool) in its own fresh message context and returns
 /// its final report to the parent agent.
-
-/// Orchestrated background task: wait for dependencies, run the subagent,
-/// record statuses. All arguments owned — safe to move into a 'static worker.
-async fn run_orchestrated(
-    state: std::sync::Arc<AppState>,
-    sid: String,
-    task_ctx: ExecCtx,
-    task_id: String,
-    task_input: Value,
-    deps: Vec<String>,
-) -> Result<String, String> {
-    crate::orchestrator::set_status(&state.orchestrator, &sid, &task_id, "waiting_deps", None);
-    let failed = crate::orchestrator::wait_for(&state.orchestrator, &sid, &deps, 1800).await;
-    if !failed.is_empty() {
-        let msg = format!("dependencies failed: {}", failed.join(", "));
-        crate::orchestrator::set_status(&state.orchestrator, &sid, &task_id, "failed", Some(msg.clone()));
-        return Err(msg);
-    }
-    crate::orchestrator::set_status(&state.orchestrator, &sid, &task_id, "running", None);
-    match run_task(&task_ctx, &task_id, &task_input).await {
-        Ok(rep) => {
-            crate::orchestrator::set_status(&state.orchestrator, &sid, &task_id, "done", Some(rep.clone()));
-            Ok(rep)
-        }
-        Err(e) => {
-            crate::orchestrator::set_status(&state.orchestrator, &sid, &task_id, "failed", Some(e.clone()));
-            Err(e)
-        }
-    }
-}
 
 async fn run_task(parent: &ExecCtx, task_id: &str, input: &Value) -> Result<String, String> {
     if parent.is_subagent {
