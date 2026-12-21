@@ -1177,16 +1177,15 @@ pub async fn eval_run(
 
         // wait for the turn to finish
         if err.is_none() {
-            let deadline = std::time::Instant::now()
-                + std::time::Duration::from_secs(sc.timeout_secs.max(10));
+            let timeout = sc.timeout_secs.max(10);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout);
             loop {
                 if !state.busy_sessions.lock().unwrap().contains(&sid) {
                     break;
                 }
                 if std::time::Instant::now() > deadline {
                     err = Some(format!(
-                        "timeout after {}s (turn still running)",
-                        sc.timeout_secs
+                        "timeout after {timeout}s (turn still running)"
                     ));
                     let _ = cancel_turn(state.clone(), app.clone(), sid.clone()).await;
                     // give the turn a moment to unwind
@@ -1197,38 +1196,87 @@ pub async fn eval_run(
             }
         }
 
-        // collect usage + verify expectations
-        if let Ok(Some(session)) = crate::store::load_session(&app, &sid) {
+        // collect usage + verify expectations + verify the turn completed
+        let loaded = crate::store::load_session(&app, &sid);
+        if let Ok(Some(session)) = loaded {
             p_tok = session.usage.prompt_tokens;
             c_tok = session.usage.completion_tokens;
+            // P0: the turn must have produced a final assistant response —
+            // busy=false alone only means the loop stopped (it may have died
+            // on an error).
+            let finished_ok = session
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.role == crate::models::Role::Assistant)
+                .map(|m| {
+                    m.blocks.iter().any(|b| {
+                        matches!(b, crate::models::Block::Text { text } if !text.trim().is_empty())
+                    })
+                })
+                .unwrap_or(false);
+            if !finished_ok && err.is_none() {
+                err = Some(
+                    "turn ended without a final assistant response (possible error or cancellation)"
+                        .to_string(),
+                );
+            }
+        } else if err.is_none() {
+            err = Some("could not reload the eval session".to_string());
+        }
+
+        // P1: assertion paths must stay inside the scenario cwd (no traversal)
+        if err.is_none() {
+            let cwd_canon = std::fs::canonicalize(&sc.cwd)
+                .unwrap_or_else(|_| std::path::PathBuf::from(&sc.cwd));
+            let inside = |rel: &str| -> bool {
+                let joined = std::path::Path::new(&sc.cwd).join(rel);
+                let canon = std::fs::canonicalize(&joined)
+                    .unwrap_or_else(|_| joined.clone());
+                canon.starts_with(&cwd_canon)
+            };
             for f in &sc.expect.files_exist {
-                if !std::path::Path::new(&sc.cwd).join(f).exists() && err.is_none() {
+                if !inside(f) {
+                    err = Some(format!("expected file path escapes cwd: {f}"));
+                    break;
+                }
+                if !std::path::Path::new(&sc.cwd).join(f).exists() {
                     err = Some(format!("expected file missing: {f}"));
+                    break;
                 }
             }
-            for c in &sc.expect.contains {
-                let path = std::path::Path::new(&sc.cwd).join(&c.path);
-                match std::fs::read_to_string(&path) {
-                    Ok(text) if text.contains(&c.text) => {}
-                    Ok(_) => {
-                        if err.is_none() {
+            if err.is_none() {
+                for c in &sc.expect.contains {
+                    if !inside(&c.path) {
+                        err = Some(format!("contains path escapes cwd: {}", c.path));
+                        break;
+                    }
+                    let path = std::path::Path::new(&sc.cwd).join(&c.path);
+                    match std::fs::read_to_string(&path) {
+                        Ok(text) if text.contains(&c.text) => {}
+                        Ok(_) => {
                             err = Some(format!(
                                 "{} does not contain {:?}",
                                 c.path,
                                 c.text.chars().take(60).collect::<String>()
                             ));
+                            break;
                         }
-                    }
-                    Err(e) => {
-                        if err.is_none() {
+                        Err(e) => {
                             err = Some(format!("read {}: {e}", c.path));
+                            break;
                         }
                     }
                 }
             }
         }
 
-        let _ = delete_session(app.clone(), sid).await;
+        // P1: session deletion must be confirmed, or the result is flagged
+        if let Err(e) = delete_session(app.clone(), sid).await {
+            if err.is_none() {
+                err = Some(format!("cleanup: delete session failed: {e}"));
+            }
+        }
         results.push(EvalResult {
             name: sc.name.clone(),
             passed: err.is_none(),
