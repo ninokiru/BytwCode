@@ -40,7 +40,9 @@ RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "vietnamese"; MessagesFile: "compiler:Languages\Vietnamese.isl"
+; Vietnamese is an unofficial Inno translation — shipped in assets/ because
+; the choco Inno Setup install does not include it.
+Name: "vietnamese"; MessagesFile: "assets\Vietnamese.isl"
 
 [CustomMessages]
 english.AddToPath=Add BytwCode to PATH (use `bytwcode` and `mcp-serve` from terminal)
