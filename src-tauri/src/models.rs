@@ -403,6 +403,10 @@ pub struct Settings {
     /// (auto-approve low-risk read-only calls, ask for the rest).
     #[serde(default)]
     pub permission_mode: String,
+    /// Verification Engine: after edits pass checks, run a reviewer subagent
+    /// on the diff and feed blocking findings back to the agent.
+    #[serde(default)]
+    pub auto_review: bool,
     /// Bash sandbox: "workspace" (default — network needs a grant, no writes
     /// outside the workspace, whitelisted env, job-object process tree) |
     /// "strict" (also refuses all network) | "off".
@@ -438,6 +442,7 @@ impl Default for Settings {
         Settings {
             global_grants: Vec::new(),
             permission_mode: String::new(),
+            auto_review: false,
             sandbox_mode: String::new(),
             providers: Vec::new(),
             default_provider: None,

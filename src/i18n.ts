@@ -219,6 +219,11 @@ const en = {
   ctxLimit: "Window",
   ctxDropped: "Messages trimmed",
   permSection: "Permissions",
+  optionOff: "Off",
+  optionOn: "On",
+  autoReviewLabel: "Auto-review after edits",
+  autoReviewHint:
+    "Verification Engine: after edits pass the checks, a reviewer subagent inspects the diff and blocking findings are fed back for fixing before the turn ends.",
   sandboxLabel: "Bash sandbox",
   sandboxWorkspace: "Workspace (default)",
   sandboxStrict: "Strict (no network)",
@@ -480,6 +485,11 @@ const vi: { [K in keyof typeof en]: string } = {
   ctxLimit: "Giới hạn",
   ctxDropped: "Tin nhắn đã lược bớt",
   permSection: "Quyền hạn",
+  optionOff: "Tắt",
+  optionOn: "Bật",
+  autoReviewLabel: "Tự review sau khi sửa",
+  autoReviewHint:
+    "Verification Engine: sau khi sửa pass kiểm tra, một subagent reviewer soi diff và phản hồi Blocking issues để agent sửa trước khi kết thúc.",
   sandboxLabel: "Sandbox cho bash",
   sandboxWorkspace: "Workspace (mặc định)",
   sandboxStrict: "Nghiêm ngặt (không mạng)",

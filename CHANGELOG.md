@@ -77,6 +77,11 @@ All notable changes to **BytwCode** — latest first.
 - **Self-update polish** — the updater (auto-check at startup, signed
   downloads with progress, passive install + relaunch, Settings → Updates
   panel) now also re-checks every 6 hours while the app is open.
+- **Verification Engine: auto-review pass** — after edits pass the checks,
+  a reviewer subagent inspects the turn's diff (Settings toggle, off by
+  default); blocking findings are fed back so the agent fixes them before
+  the turn ends. Checks run the project's verification pipeline
+  (quick/standard/full profiles or explicit commands).
 - **AEAD vault (XChaCha20-Poly1305)** — the key fallback layer now seals
   every secret with authenticated encryption: random 192-bit nonce per write,
   the account name as AAD (swapping entries between accounts fails

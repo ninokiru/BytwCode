@@ -183,6 +183,7 @@ export function SettingsModal() {
           router_mode: "manual",
           permission_mode: "ask",
           sandbox_mode: "workspace",
+          auto_review: false,
           router_fast: "",
           router_reasoning: "",
           router_code: "",
@@ -402,6 +403,7 @@ export function SettingsModal() {
       router_mode: draft.router_mode || "manual",
       permission_mode: draft.permission_mode || "ask",
       sandbox_mode: draft.sandbox_mode || "workspace",
+      auto_review: draft.auto_review ?? false,
       router_fast: (draft.router_fast ?? "").trim(),
       router_reasoning: (draft.router_reasoning ?? "").trim(),
       router_code: (draft.router_code ?? "").trim(),
@@ -1258,6 +1260,20 @@ export function SettingsModal() {
                     onChange={(val) => setDraft((d) => ({ ...d, sandbox_mode: val }))}
                   />
                   <small className="hint">{t.sandboxHint}</small>
+                </label>
+                <label className="field">
+                  <span>{t.autoReviewLabel}</span>
+                  <Select
+                    className="full"
+                    ariaLabel={t.autoReviewLabel}
+                    value={draft.auto_review ? "on" : "off"}
+                    options={[
+                      { value: "off", label: t.optionOff },
+                      { value: "on", label: t.optionOn },
+                    ]}
+                    onChange={(val) => setDraft((d) => ({ ...d, auto_review: val === "on" }))}
+                  />
+                  <small className="hint">{t.autoReviewHint}</small>
                 </label>
                 <div className="section-label">{t.routerSection}</div>
                 <label className="field">

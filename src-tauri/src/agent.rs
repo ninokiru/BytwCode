@@ -1875,6 +1875,8 @@ pub async fn run_turn(
     let mut turn_cost: f64 = 0.0;
     // Consecutive auto-check rounds that failed in this turn (bounded).
     let mut check_rounds = 0u32;
+    // Auto-review pass runs at most once per turn.
+    let mut review_done = false;
     // Reliability layer: model-step cap + identical-tool-call loop guard.
     let max_steps = settings.max_steps.max(10);
     let max_repeats = settings.max_tool_repeats.max(1);
@@ -2576,6 +2578,80 @@ pub async fn run_turn(
                     // Repair loop continues on the next model step; run the
                     // remaining pipeline only after this step passes.
                     break;
+                }
+            }
+        }
+
+        // Verification Engine: auto-review pass (bounded, once per turn).
+        // After edits passed the checks, a reviewer subagent inspects the
+        // diff; blocking findings are fed back so the agent fixes them.
+        if settings.auto_review && edited && !was_cancelled && !review_done {
+            review_done = true;
+            let diff = crate::git::diff(&cwd, false).unwrap_or_default();
+            if !diff.trim().is_empty() {
+                let prompt = format!(
+                    "Review the changes made in this turn. Report ONLY blocking issues (correctness bugs, regressions, security problems) with file:line references. If there are none, reply with exactly NO_BLOCKING_ISSUES.
+
+<diff>
+{}
+</diff>",
+                    tools::truncate_chars(&diff, 8_000)
+                );
+                emit(&app, "agent://status", json!({ "session": sid, "state": "running", "review": true }));
+                let review_ctx = ExecCtx {
+                    app: app.clone(),
+                    state: state.clone(),
+                    sid: sid.clone(),
+                    cwd: cwd.clone(),
+                    cfg: cfg.clone(),
+                    model: model.clone(),
+                    cancel: cancel.clone(),
+                    is_subagent: false,
+                    allowed: agent_def.tools.clone(),
+                    max_tokens,
+                    context_limit,
+                    thinking_budget,
+                    settings: settings.clone(),
+                };
+                let review = run_task(
+                    &review_ctx,
+                    "auto-review",
+                    &json!({
+                        "description": "Auto review of this turn's changes",
+                        "prompt": prompt,
+                        "subagent_type": "reviewer",
+                    }),
+                )
+                .await;
+                match review {
+                    Ok(text) if !text.contains("NO_BLOCKING_ISSUES") => {
+                        // Feed the findings back: the loop continues and the
+                        // model repairs before summarizing.
+                        if let Some(Block::ToolResult { content, .. }) = results.last_mut() {
+                            content.push_str(&format!(
+                                "
+
+[auto-review] Reviewer found blocking issues:
+{}",
+                                tools::truncate_chars(&text, 2_000)
+                            ));
+                        } else {
+                            // Persist the findings as a user message so the
+                            // next model step sees them (same pattern as the
+                            // tool-result feed).
+                            session.messages.push(Message::new(
+                                Role::User,
+                                vec![Block::text(format!(
+                                    "[auto-review] Reviewer found blocking issues in your changes:
+{}",
+                                    tools::truncate_chars(&text, 2_000)
+                                ))],
+                            ));
+                            let _ = store::save_session(&app, &session);
+                            emit(&app, "agent://message-complete", json!({ "session": sid, "message": session.messages.last().cloned().unwrap() }));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
