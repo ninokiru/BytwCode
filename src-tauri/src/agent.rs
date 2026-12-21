@@ -1120,34 +1120,25 @@ async fn exec_tool(
                     "running",
                     None,
                 );
-                let report = run_task(&ctx2, &task_id2, &task_input2).await;
-                match report {
-                    Ok(rep) => {
-                        let merge_note = match worktree {
-                            Some(wt) => {
-                                match crate::git::worktree_merge(&main_cwd, &wt_name) {
-                                    Ok(_) => {
-                                        let _ = crate::git::worktree_remove(&main_cwd, &wt_name);
-                                        "\n\n[worktree '".to_string() + &wt_name + "' merged back and removed]"
-                                    }
-                                    Err(conflict) => {
-                                        "\n\n[worktree '".to_string() + &wt_name + "' kept — merge conflicted: " + &conflict + "]"
-                                    }
-                                }
+                let mut report = run_task(&ctx2, &task_id2, &task_input2).await;
+                if let Ok(rep) = &mut report {
+                    if let Some(wt) = &worktree {
+                        match crate::git::worktree_merge(&main_cwd, &wt_name) {
+                            Ok(_) => {
+                                let _ = crate::git::worktree_remove(&main_cwd, &wt_name);
+                                rep.push_str(&format!(
+                                    "\n\n[worktree '{wt_name}' merged back and removed]"
+                                ));
                             }
-                            None => String::new(),
-                        };
-                        Ok(Some(format!("{rep}{merge_note}")))
-                    }
-                    Err(e) => {
-                        if worktree.is_some() {
-                            return Err(format!(
-                                "{e}\n\n[worktree '" + &wt_name + "' kept for inspection — branch bytw/" + &wt_name + "]"
-                            ));
+                            Err(conflict) => {
+                                rep.push_str(&format!(
+                                    "\n\n[worktree '{wt_name}' kept — merge conflicted: {conflict}]"
+                                ));
+                            }
                         }
-                        Err(e)
                     }
                 }
+                report
             }));
             match report {
                 Ok(rep) => {
