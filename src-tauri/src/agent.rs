@@ -1571,7 +1571,6 @@ async fn write_todos(ctx: &ExecCtx, input: &Value) -> Result<String, String> {
 
 /// Runs a subagent (`task` tool) in its own fresh message context and returns
 /// its final report to the parent agent.
-
 async fn run_task(parent: &ExecCtx, task_id: &str, input: &Value) -> Result<String, String> {
     if parent.is_subagent {
         return Err("Subagents cannot launch other subagents.".to_string());
