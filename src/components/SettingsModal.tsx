@@ -182,6 +182,7 @@ export function SettingsModal() {
           max_turn_cost_usd: 0,
           router_mode: "manual",
           permission_mode: "ask",
+          sandbox_mode: "workspace",
           router_fast: "",
           router_reasoning: "",
           router_code: "",
@@ -400,6 +401,7 @@ export function SettingsModal() {
       max_turn_cost_usd: Math.max(0, Number(draft.max_turn_cost_usd) || 0),
       router_mode: draft.router_mode || "manual",
       permission_mode: draft.permission_mode || "ask",
+      sandbox_mode: draft.sandbox_mode || "workspace",
       router_fast: (draft.router_fast ?? "").trim(),
       router_reasoning: (draft.router_reasoning ?? "").trim(),
       router_code: (draft.router_code ?? "").trim(),
@@ -1241,6 +1243,21 @@ export function SettingsModal() {
                     onChange={(val) => setDraft((d) => ({ ...d, permission_mode: val }))}
                   />
                   <small className="hint">{t.permModeHint}</small>
+                </label>
+                <label className="field">
+                  <span>{t.sandboxLabel}</span>
+                  <Select
+                    className="full"
+                    ariaLabel={t.sandboxLabel}
+                    value={draft.sandbox_mode || "workspace"}
+                    options={[
+                      { value: "workspace", label: t.sandboxWorkspace },
+                      { value: "strict", label: t.sandboxStrict },
+                      { value: "off", label: t.sandboxOff },
+                    ]}
+                    onChange={(val) => setDraft((d) => ({ ...d, sandbox_mode: val }))}
+                  />
+                  <small className="hint">{t.sandboxHint}</small>
                 </label>
                 <div className="section-label">{t.routerSection}</div>
                 <label className="field">

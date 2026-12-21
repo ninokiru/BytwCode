@@ -185,6 +185,8 @@ export interface Settings {
   router_mode: string;
   /** Permission mode: "ask" | "auto" (auto-approve low-risk read-only calls). */
   permission_mode: string;
+  /** Bash sandbox: "off" | "workspace" (default) | "strict". */
+  sandbox_mode: string;
   /** Auto-router models per class, "provider||model". */
   router_fast: string;
   router_reasoning: string;

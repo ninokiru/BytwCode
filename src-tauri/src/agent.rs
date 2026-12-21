@@ -1107,6 +1107,38 @@ async fn exec_tool(
             );
         }
     }
+    // ----- Sandbox layer (bash + bash_bg) -----
+    let sandbox = tools::bash::sandbox_mode_or_default(&ctx.settings.sandbox_mode);
+    if sandbox != "off" && (tname == "bash" || tname == "bash_bg") {
+        let cmd_str = tinput.get("command").and_then(|v| v.as_str()).unwrap_or("");
+        // Network access: strict refuses outright; workspace requires the
+        // scoped "bash:network" grant (ask-once / always-allow like any
+        // other permission).
+        if tools::bash::uses_network(cmd_str) {
+            if sandbox == "strict" {
+                return Err(format!(
+                    "Sandbox (strict) refuses network access. Command '{}…' cannot run here.",
+                    tools::truncate_chars(cmd_str, 60)
+                ));
+            }
+            let net_grants = fresh_grants(&ctx.app, &ctx.sid);
+            if !net_grants.iter().any(|g| g == "bash:network") {
+                let approved = request_permission(&ctx.app, &ctx.state, &ctx.sid, tname, tinput, &ctx.cwd, Some("bash:network".into())).await;
+                if !approved {
+                    return Err("Network command was not approved.".to_string());
+                }
+            }
+        }
+        // File writes via redirection must stay inside the workspace.
+        if tools::bash::redirect_escapes_workspace(cmd_str, &cwd)
+            && !ctx.settings.allow_outside_workspace
+        {
+            return Err(format!(
+                "Sandbox refuses a write outside the workspace (redirect target in '{}…'). Keep outputs inside the project folder or enable 'Allow outside workspace' in Settings.",
+                tools::truncate_chars(cmd_str, 60)
+            ));
+        }
+    }
     if tname == "bash_bg" {
         // P1 hardening: subagents never spawn background shells — the intercept
         // below would otherwise bypass the session permission gate entirely.
@@ -1181,6 +1213,7 @@ async fn exec_tool(
         tinput,
         &ctx.cwd,
         !ctx.settings.allow_outside_workspace,
+        tools::bash::sandbox_mode_or_default(&ctx.settings.sandbox_mode),
     )
     .await;
     if repeats >= 3 {
@@ -2329,6 +2362,7 @@ pub async fn run_turn(
                         &json!({ "command": cmd, "timeout_secs": 180 }),
                         &cwd,
                         true,
+                        tools::bash::sandbox_mode_or_default(&settings.sandbox_mode),
                     )
                     .await;
                     let body = match check {

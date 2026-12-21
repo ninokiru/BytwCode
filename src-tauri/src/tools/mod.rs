@@ -314,13 +314,19 @@ pub fn all_tool_names() -> Vec<String> {
     definitions().into_iter().map(|t| t.name).collect()
 }
 
-pub async fn execute(name: &str, input: &Value, cwd: &str, restrict: bool) -> Result<String, String> {
+pub async fn execute(
+    name: &str,
+    input: &Value,
+    cwd: &str,
+    restrict: bool,
+    sandbox_mode: &str,
+) -> Result<String, String> {
     let out = match name {
         "read" => fs::read_file(input, cwd, restrict).await,
         "write" => fs::write_file(input, cwd, restrict).await,
         "edit" => fs::edit_file(input, cwd, restrict).await,
         "multi_edit" => fs::multi_edit(input, cwd, restrict).await,
-        "bash" => bash::run_command(input, cwd).await,
+        "bash" => bash::run_command(input, cwd, sandbox_mode).await,
         "bash_bg" | "job_list" | "job_output" | "job_wait" | "job_cancel" => {
             Err("job tools are handled by the agent loop".to_string())
         }

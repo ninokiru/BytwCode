@@ -52,6 +52,11 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Bash sandbox (Codex-style)** — new `sandbox_mode` setting:
+  **workspace** (default — network commands need a one-time `bash:network`
+  grant, redirections outside the project are refused, commands run with a
+  whitelisted environment inside a Windows Job Object so the whole process
+  tree dies with the app), **strict** (all network refused), **off**.
 - **Custom subagents** — drop `.bytwcode/agents/<name>.md` (frontmatter:
   description + tools; schema mirrors .claude/agents/) and the task tool can
   run `subagent_type: <name>` — no rebuild needed.

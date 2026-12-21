@@ -403,6 +403,11 @@ pub struct Settings {
     /// (auto-approve low-risk read-only calls, ask for the rest).
     #[serde(default)]
     pub permission_mode: String,
+    /// Bash sandbox: "workspace" (default — network needs a grant, no writes
+    /// outside the workspace, whitelisted env, job-object process tree) |
+    /// "strict" (also refuses all network) | "off".
+    #[serde(default)]
+    pub sandbox_mode: String,
     /// Auto-mode models per task class, "provider||model".
     #[serde(default)]
     pub router_fast: String,
@@ -433,6 +438,7 @@ impl Default for Settings {
         Settings {
             global_grants: Vec::new(),
             permission_mode: String::new(),
+            sandbox_mode: String::new(),
             providers: Vec::new(),
             default_provider: None,
             default_model: String::new(),

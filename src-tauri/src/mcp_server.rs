@@ -117,7 +117,7 @@ async fn tools_call(params: Option<&Value>, cfg: &McpConfig) -> Result<Value, St
         .unwrap_or_else(|_| ".".to_string());
 
     let raw = args_pretty(&arguments);
-    let result = crate::tools::execute(name, &arguments, &cwd, false).await;
+    let result = crate::tools::execute(name, &arguments, &cwd, false, "off").await;
     let (text, is_error) = match result {
         Ok(out) => (out, false),
         Err(e) => (e, true),
