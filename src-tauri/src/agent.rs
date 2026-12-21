@@ -965,7 +965,7 @@ struct ExecCtx {
     model: String,
     cancel: Arc<AtomicBool>,
     is_subagent: bool,
-    allowed: &'static [&'static str],
+    allowed: Vec<String>,
     max_tokens: u32,
     context_limit: u32,
     thinking_budget: u32,
@@ -1130,7 +1130,7 @@ async fn exec_tool(
             }
         }
         // File writes via redirection must stay inside the workspace.
-        if tools::bash::redirect_escapes_workspace(cmd_str, &cwd)
+        if tools::bash::redirect_escapes_workspace(cmd_str, &ctx.cwd)
             && !ctx.settings.allow_outside_workspace
         {
             return Err(format!(
@@ -1424,7 +1424,7 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
     // Falls back to the parent's provider/model when unset or unresolved.
     let mut sub_cfg = parent.cfg.clone();
     let mut sub_model = parent.model.clone();
-    if let Some(ov) = parent.settings.agent_models.get(sub.name) {
+    if let Some(ov) = parent.settings.agent_models.get(&sub.name) {
         if let Some((prov, mdl)) = ov.split_once("||") {
             let prov = prov.trim();
             let mdl = mdl.trim();
@@ -1452,7 +1452,7 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
         model: sub_model.clone(),
         cancel: parent.cancel.clone(),
         is_subagent: true,
-        allowed: sub.tools,
+        allowed: sub.tools.clone(),
         max_tokens: parent.max_tokens,
         context_limit: parent.context_limit,
         thinking_budget: parent.thinking_budget,
@@ -1710,7 +1710,7 @@ pub async fn run_turn(
     let agent_def = agents::primary(&agent);
     let mut defs = tools::definitions_for(&agent_def);
     // `web_search` is only exposed when a Brave Search API key is configured.
-    if !settings.search_api_key.trim().is_empty() && agent_def.tools.contains(&"web_search") {
+    if !settings.search_api_key.trim().is_empty() && agent_def.tools.iter().any(|t| t == "web_search") {
         defs.push(tools::web_search_def());
     }
     // MCP tools from every configured server (`mcp__<server>__<tool>`).
@@ -1766,7 +1766,7 @@ pub async fn run_turn(
         }
         let cwd = session.cwd.clone();
         let repo_map = crate::index::repo_map(&app, &cwd, 2048);
-        let mut system = with_project_rules(system_prompt(&cwd, agent_def), &cwd, repo_map.as_deref());
+        let mut system = with_project_rules(system_prompt(&cwd, &agent_def), &cwd, repo_map.as_deref());
         if settings.router_mode == "smart" {
             system.push_str(crate::router::SMART_ADDENDUM);
         }
@@ -2039,7 +2039,7 @@ pub async fn run_turn(
             model: model.clone(),
             cancel: cancel.clone(),
             is_subagent: false,
-            allowed: agent_def.tools,
+            allowed: agent_def.tools.clone(),
             max_tokens,
             context_limit,
             thinking_budget,
