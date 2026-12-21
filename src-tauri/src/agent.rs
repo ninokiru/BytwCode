@@ -124,10 +124,10 @@ impl Drop for BusyGuard {
 }
 
 fn system_prompt(cwd: &str, agent: &agents::AgentDef) -> String {
-    let can_edit = agent.tools.contains(&"edit");
-    let can_delegate = agent.tools.contains(&"task");
-    let can_todo = agent.tools.contains(&"todo_write");
-    let can_fetch = agent.tools.contains(&"fetch");
+    let can_edit = agent.tools.iter().any(|t| t == "edit");
+    let can_delegate = agent.tools.iter().any(|t| t == "task");
+    let can_todo = agent.tools.iter().any(|t| t == "todo_write");
+    let can_fetch = agent.tools.iter().any(|t| t == "fetch");
 
     let mut rules = String::new();
     rules.push_str(
@@ -1364,10 +1364,10 @@ async fn run_task(parent: &ExecCtx, task_id: &str, input: &Value) -> Result<Stri
         .get("subagent_type")
         .and_then(|v| v.as_str())
         .unwrap_or("general");
-    let Some(sub) = agents::subagent(sub_name) else {
+    let Some(sub) = agents::subagent_with(sub_name, &parent.cwd) else {
         return Err(format!(
             "Unknown subagent_type '{sub_name}'. Available: {}",
-            agents::subagent_names().join(", ")
+            agents::subagent_names(&parent.cwd).join(", ")
         ));
     };
 
@@ -1406,8 +1406,8 @@ You are running as the '{sub_name}' subagent, launched by the main agent for: {d
         }
     }
 
-    let mut defs = tools::definitions_for(sub.name);
-    if !parent.settings.search_api_key.trim().is_empty() && sub.tools.contains(&"web_search") {
+    let mut defs = tools::definitions_for(&sub);
+    if !parent.settings.search_api_key.trim().is_empty() && sub.tools.iter().any(|t| t == "web_search") {
         defs.push(tools::web_search_def());
     }
     let task_ctx = ExecCtx {
@@ -1675,7 +1675,7 @@ pub async fn run_turn(
     let _busy = BusyGuard { sid: sid.clone(), state: state.clone() };
 
     let agent_def = agents::primary(&agent);
-    let mut defs = tools::definitions_for(agent_def.name);
+    let mut defs = tools::definitions_for(&agent_def);
     // `web_search` is only exposed when a Brave Search API key is configured.
     if !settings.search_api_key.trim().is_empty() && agent_def.tools.contains(&"web_search") {
         defs.push(tools::web_search_def());
@@ -1755,7 +1755,18 @@ pub async fn run_turn(
             // compacted far too early when system+tools were large.)
             let est = session.messages.iter().map(|m| message_tokens(m)).sum::<usize>() as u64;
             let threshold = budget.compact_threshold();
-            if est > threshold {
+            // minimum-progress guard (OpenHands-style): if compacting would
+            // free less than ~10% of the window, skip — a useless compaction
+            // still costs a full summarizer request.
+            let kept_est: usize = session
+                .messages
+                .iter()
+                .rev()
+                .take(6)
+                .map(|m| message_tokens(m))
+                .sum();
+            let freed = est.saturating_sub(kept_est);
+            if est > threshold && freed as f64 >= context_limit as f64 * 0.1 {
                 // keep the last 2 full turns, not 4 raw messages.
                 match crate::compact::compact_history(&mut session, &cfg, &model, 2, context_limit).await
                 {

@@ -4917,3 +4917,14 @@ button:disabled {
   color: var(--warning, #d97706);
   font-weight: 700;
 }
+
+.preset-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.preset-btn {
+  font-size: 12px;
+  padding: 6px 10px;
+}

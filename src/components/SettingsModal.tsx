@@ -1201,6 +1201,33 @@ export function SettingsModal() {
             {tab === "router" && (
               <>
                 <div className="section-label">{t.permSection}</div>
+                <div className="preset-row">
+                  {([
+                    { id: "readonly", label: t.presetReadonly, hint: t.presetReadonlyHint },
+                    { id: "workspace", label: t.presetWorkspace, hint: t.presetWorkspaceHint },
+                    { id: "fullauto", label: t.presetFullAuto, hint: t.presetFullAutoHint },
+                  ] as const).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="ghost preset-btn"
+                      title={p.hint}
+                      onClick={() =>
+                        setDraft((d) => ({
+                          ...d,
+                          permission_mode: p.id === "fullauto" ? "auto" : "ask",
+                          bash_allowlist:
+                            p.id === "readonly"
+                              ? ["ls", "cat", "head", "tail", "pwd", "echo", "grep", "rg", "find", "where", "which", "dir", "type"]
+                              : [],
+                          allow_outside_workspace: false,
+                        }))
+                      }
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
                 <label className="field">
                   <span>{t.permModeLabel}</span>
                   <Select

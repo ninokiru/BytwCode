@@ -52,6 +52,13 @@ All notable changes to **BytwCode** — latest first.
   the protected goal re-checks the budget instead of assuming it fits; repo
   map mtime uses millis (same-second edits no longer missed) and reindex
   failures are logged instead of swallowed.
+- **Custom subagents** — drop `.bytwcode/agents/<name>.md` (frontmatter:
+  description + tools; schema mirrors .claude/agents/) and the task tool can
+  run `subagent_type: <name>` — no rebuild needed.
+- **Permission presets** — one-click Read-only / Workspace / Full-auto in
+  Settings (maps permission mode + bash allowlist + workspace confinement).
+- **Compaction minimum-progress guard** — skips a compaction that would free
+  less than ~10% of the window (no more wasteful summarizer round-trips).
 - **Self-update polish** — the updater (auto-check at startup, signed
   downloads with progress, passive install + relaunch, Settings → Updates
   panel) now also re-checks every 6 hours while the app is open.

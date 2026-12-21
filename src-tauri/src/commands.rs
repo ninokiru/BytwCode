@@ -467,8 +467,19 @@ pub async fn revoke_grant(
 }
 
 #[tauri::command]
-pub async fn list_agents() -> Result<Vec<crate::agents::AgentInfo>, String> {
-    Ok(crate::agents::list())
+pub async fn list_agents(app: AppHandle) -> Result<Vec<crate::agents::AgentInfo>, String> {
+    let mut out = crate::agents::list();
+    // Surface per-project custom subagents (from the most recent cwd).
+    if let Some(cwd) = crate::store::last_cwd(&app) {
+        for a in crate::agents::custom_subagents(&cwd) {
+            out.push(crate::agents::AgentInfo {
+                name: format!("{} (project)", a.name),
+                description: a.description,
+                mode: a.mode,
+            });
+        }
+    }
+    Ok(out)
 }
 
 #[tauri::command]

@@ -301,13 +301,10 @@ pub fn web_search_def() -> ToolDef {
 }
 
 /// Tool definitions available to a specific agent profile.
-pub fn definitions_for(agent: &str) -> Vec<ToolDef> {
-    let Some(def) = crate::agents::get(agent) else {
-        return Vec::new();
-    };
+pub fn definitions_for(def: &crate::agents::AgentDef) -> Vec<ToolDef> {
     definitions()
         .into_iter()
-        .filter(|t| def.tools.iter().any(|a| *a == t.name.as_str()))
+        .filter(|t| def.tools.iter().any(|a| *a == &t.name))
         .collect()
 }
 
