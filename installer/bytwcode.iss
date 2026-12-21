@@ -163,9 +163,10 @@ begin
   end;
 end;
 
-procedure InitializeSetup();
+function InitializeSetup(): Boolean;
 begin
   CleanLegacyInstall();
+  Result := True; // continue setup
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
