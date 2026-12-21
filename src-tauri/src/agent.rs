@@ -1050,6 +1050,11 @@ async fn exec_tool(
                     return;
                 }
             };
+            // clones for the post-run status update (the async block moves
+            // the originals in)
+            let state3 = state2.clone();
+            let sid3 = sid2.clone();
+            let task_id3 = task_id2.clone();
             let report = rt.block_on(Box::pin(async move {
                 crate::orchestrator::set_status(
                     &state2.orchestrator,
@@ -1088,18 +1093,18 @@ async fn exec_tool(
             match report {
                 Ok(rep) => {
                     crate::orchestrator::set_status(
-                        &state2.orchestrator,
-                        &sid2,
-                        &task_id2,
+                        &state3.orchestrator,
+                        &sid3,
+                        &task_id3,
                         "done",
                         Some(rep),
                     );
                 }
                 Err(e) => {
                     crate::orchestrator::set_status(
-                        &state2.orchestrator,
-                        &sid2,
-                        &task_id2,
+                        &state3.orchestrator,
+                        &sid3,
+                        &task_id3,
                         "failed",
                         Some(e),
                     );
