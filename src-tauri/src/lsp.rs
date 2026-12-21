@@ -19,7 +19,6 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use tauri::AppHandle;
 
 const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 const INIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
@@ -114,7 +113,7 @@ impl Server {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("lsp spawn '{command}': {e}"))?;
-        let mut stdin = child.stdin.take().ok_or("lsp: no stdin")?;
+        let stdin = child.stdin.take().ok_or("lsp: no stdin")?;
         let stdout = child.stdout.take().ok_or("lsp: no stdout")?;
 
         let diagnostics: Arc<Mutex<HashMap<String, Vec<Diag>>>> =
@@ -393,7 +392,7 @@ pub fn diagnostics(
         Some(p) => {
             let full = std::fs::canonicalize(&p)
                 .unwrap_or_else(|_| std::path::PathBuf::from(&p));
-            let (server, lang, lang_id) = mgr.server_for(cwd, &full, servers_cfg)?;
+            let (server, _lang, lang_id) = mgr.server_for(cwd, &full, servers_cfg)?;
             did_open(&server, &full, &lang_id)?;
             std::thread::sleep(std::time::Duration::from_millis(700));
             let uri = path_to_uri(&full);
@@ -463,7 +462,7 @@ fn goto_request(
 ) -> Result<String, String> {
     let full = std::fs::canonicalize(&path)
         .unwrap_or_else(|_| std::path::PathBuf::from(&path));
-    let (server, lang, lang_id) = mgr.lock().unwrap().server_for(cwd, &full, servers_cfg)?;
+    let (server, _lang, lang_id) = mgr.lock().unwrap().server_for(cwd, &full, servers_cfg)?;
     did_open(&server, &full, &lang_id)?;
     let id = server.next_id();
     let result = server.request(id, method, position_args(&full, line, character))?;

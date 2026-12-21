@@ -60,7 +60,7 @@ pub fn create(
         })
         .map_err(|e| format!("pty open: {e}"))?;
 
-    let mut child = pair
+    let child = pair
         .slave
         .spawn_command(shell_command(cwd))
         .map_err(|e| format!("shell spawn: {e}"))?;

@@ -392,7 +392,7 @@ pub async fn list_dir(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -
     Ok(out)
 }
 
-pub async fn glob_files(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -> Result<String, String> {
+pub async fn glob_files(input: &Value, cwd: &str, _extra: &Roots, restrict: bool) -> Result<String, String> {
     let pattern = req_str(input, "pattern")?;
     if restrict {
         let pat_path = Path::new(&pattern);
@@ -435,7 +435,7 @@ pub async fn glob_files(input: &Value, cwd: &str, extra: &Roots, restrict: bool)
     Ok(out.join("\n"))
 }
 
-pub async fn grep_files(input: &Value, cwd: &str, extra: &Roots, restrict: bool) -> Result<String, String> {
+pub async fn grep_files(input: &Value, cwd: &str, _extra: &Roots, restrict: bool) -> Result<String, String> {
     let pattern = req_str(input, "pattern")?;
     let include = input.get("include").and_then(|v| v.as_str()).map(String::from);
     let re = regex::Regex::new(&pattern).map_err(|e| format!("bad regex: {e}"))?;

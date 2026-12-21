@@ -10,11 +10,10 @@
 //!
 //! Bounded like the symbol index: 1500 files, 128 KiB/file, 40-line chunks.
 
-use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Emitter, Manager};
+use std::path::PathBuf;
+use tauri::{AppHandle, Manager};
 
 use crate::providers::http_client;
 

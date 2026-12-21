@@ -55,6 +55,12 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **agent.rs split** — the 3,000-line agent loop is now split by concern:
+  loop_core.rs (run_turn), exec.rs (tool dispatch + ExecCtx + interactive
+  tools), subagent.rs (task workers), permission.rs (gate + grants),
+  locks.rs (cross-session file locks + busy guard), events.rs (emit);
+  agent.rs keeps streaming/context-fit helpers and tests. Compile, clippy
+  and all 36 unit tests pass unchanged.
 - **Expansion round** — shared cross-platform shell module (shell.rs: cmd /C
   + CREATE_NO_WINDOW vs sh -c) used by hooks, jobs and MCP stdio servers;
   persistent MCP connection pool with crash detection + one-shot reconnect;
