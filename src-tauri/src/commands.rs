@@ -1042,3 +1042,201 @@ pub async fn switch_project(app: AppHandle, id: String, path: String) -> Result<
     store::save_session(&app, &session)?;
     Ok(session)
 }
+
+// ---------- Evaluation harness ----------
+
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct EvalExpect {
+    #[serde(default)]
+    pub files_exist: Vec<String>,
+    #[serde(default)]
+    pub contains: Vec<EvalContains>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct EvalContains {
+    pub path: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct EvalScenario {
+    pub name: String,
+    pub prompt: String,
+    pub cwd: String,
+    #[serde(default = "default_eval_timeout")]
+    pub timeout_secs: u64,
+    #[serde(default)]
+    pub expect: EvalExpect,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+fn default_eval_timeout() -> u64 {
+    300
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct EvalResult {
+    pub name: String,
+    pub passed: bool,
+    pub duration_secs: f64,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub error: Option<String>,
+}
+
+/// Runs every `*.json` scenario in `folder` through a real session:
+/// create session → send prompt → wait for the turn to finish → verify
+/// expectations (files exist / file contains text) → delete the session.
+#[tauri::command]
+pub async fn eval_run(
+    app: AppHandle,
+    state: S<'_>,
+    folder: String,
+) -> Result<Vec<EvalResult>, String> {
+    let mut scenarios: Vec<EvalScenario> = Vec::new();
+    let entries = std::fs::read_dir(&folder).map_err(|e| format!("read eval folder: {e}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+        match serde_json::from_str::<EvalScenario>(&raw) {
+            Ok(sc) => scenarios.push(sc),
+            Err(e) => {
+                scenarios.push(EvalScenario {
+                    name: path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("invalid")
+                        .to_string(),
+                    prompt: String::new(),
+                    cwd: folder.clone(),
+                    timeout_secs: 1,
+                    expect: EvalExpect { files_exist: vec![], contains: vec![] },
+                    model: None,
+                });
+                // mark as failed via a synthetic scenario that will error below
+                let _ = e;
+                // replace with a name-only marker — simplest: remember parse error
+                // (handled by pushing an empty prompt; run loop reports "empty prompt")
+            }
+        }
+    }
+    scenarios.sort_by(|a, b| a.name.cmp(&b.name));
+
+    let mut results: Vec<EvalResult> = Vec::new();
+    for sc in &scenarios {
+        let started = std::time::Instant::now();
+        let mut err: Option<String> = None;
+        let (mut p_tok, mut c_tok) = (0u64, 0u64);
+
+        if sc.prompt.trim().is_empty() {
+            err = Some("invalid scenario file (bad json or empty prompt)".to_string());
+        }
+
+        let sid = if err.is_none() {
+            match create_session(app.clone(), Some(sc.cwd.clone())).await {
+                Ok(s) => {
+                    let sid = s.id.clone();
+                    // hide eval sessions from the sidebar
+                    let mut s2 = s.clone();
+                    s2.hidden = true;
+                    let _ = crate::store::save_session(&app, &s2);
+                    sid
+                }
+                Err(e) => {
+                    err = Some(format!("create session: {e}"));
+                    String::new()
+                }
+            }
+        } else {
+            String::new()
+        };
+
+        if err.is_none() {
+            if let Err(e) = send_message(
+                app.clone(),
+                state.clone(),
+                sid.clone(),
+                sc.prompt.clone(),
+                None,
+                sc.model.clone(),
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            {
+                err = Some(format!("send: {e}"));
+            }
+        }
+
+        // wait for the turn to finish
+        if err.is_none() {
+            let deadline = std::time::Instant::now()
+                + std::time::Duration::from_secs(sc.timeout_secs.max(10));
+            loop {
+                if !state.busy_sessions.lock().unwrap().contains(&sid) {
+                    break;
+                }
+                if std::time::Instant::now() > deadline {
+                    err = Some(format!(
+                        "timeout after {}s (turn still running)",
+                        sc.timeout_secs
+                    ));
+                    let _ = cancel_turn(state.clone(), app.clone(), sid.clone()).await;
+                    // give the turn a moment to unwind
+                    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
+        }
+
+        // collect usage + verify expectations
+        if let Ok(Some(session)) = crate::store::load_session(&app, &sid) {
+            p_tok = session.usage.prompt_tokens;
+            c_tok = session.usage.completion_tokens;
+            for f in &sc.expect.files_exist {
+                if !std::path::Path::new(&sc.cwd).join(f).exists() && err.is_none() {
+                    err = Some(format!("expected file missing: {f}"));
+                }
+            }
+            for c in &sc.expect.contains {
+                let path = std::path::Path::new(&sc.cwd).join(&c.path);
+                match std::fs::read_to_string(&path) {
+                    Ok(text) if text.contains(&c.text) => {}
+                    Ok(_) => {
+                        if err.is_none() {
+                            err = Some(format!(
+                                "{} does not contain {:?}",
+                                c.path,
+                                c.text.chars().take(60).collect::<String>()
+                            ));
+                        }
+                    }
+                    Err(e) => {
+                        if err.is_none() {
+                            err = Some(format!("read {}: {e}", c.path));
+                        }
+                    }
+                }
+            }
+        }
+
+        let _ = delete_session(app.clone(), sid).await;
+        results.push(EvalResult {
+            name: sc.name.clone(),
+            passed: err.is_none(),
+            duration_secs: (started.elapsed().as_secs_f32() * 10.0).round() as f64 / 10.0,
+            prompt_tokens: p_tok,
+            completion_tokens: c_tok,
+            error: err,
+        });
+    }
+    Ok(results)
+}

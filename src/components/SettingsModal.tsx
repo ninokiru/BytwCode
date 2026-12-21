@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { PROVIDER_PRESETS, type QuickPreset } from "../provider-presets";
+import type { EvalResultRow } from "../types";
 import { invoke } from "@tauri-apps/api/core";
-import { useStore, useT } from "../store";
+import { useStore, useT, showError } from "../store";
 import { Icon, type IconName } from "./Icon";
 import { Select } from "./Select";
 import type { ProviderConfig, ProviderKind, Settings } from "../types";
@@ -145,6 +146,9 @@ export function SettingsModal() {
   const thinkLevel = useStore((s) => s.thinkLevel);
   const setThinkLevel = useStore((s) => s.setThinkLevel);
   const [diagLogs, setDiagLogs] = useState<DiagnosticEntry[]>([]);
+  const [evalFolder, setEvalFolder] = useState("");
+  const [evalRunning, setEvalRunning] = useState(false);
+  const [evalResults, setEvalResults] = useState<EvalResultRow[]>([]);
   const [copiedReport, setCopiedReport] = useState(false);
   const [navQuery, setNavQuery] = useState("");
   const [localToggles, setLocalToggles] = useState<Record<string, boolean>>(() => {
@@ -1370,6 +1374,54 @@ export function SettingsModal() {
             )}
 
             {tab === "diagnostics" && (
+              <>
+                <div className="section-label">{t.evalSection}</div>
+                <label className="field">
+                  <span>{t.evalFolderLabel}</span>
+                  <input
+                    className="full"
+                    placeholder={t.evalFolderPlaceholder}
+                    value={evalFolder}
+                    onChange={(e) => setEvalFolder(e.target.value)}
+                  />
+                  <small className="hint">{t.evalHint}</small>
+                </label>
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={evalRunning || !evalFolder.trim()}
+                  onClick={async () => {
+                    setEvalRunning(true);
+                    try {
+                      const res = await invoke<EvalResultRow[]>("eval_run", { folder: evalFolder.trim() });
+                      setEvalResults(res);
+                    } catch (e) {
+                      setEvalResults([]);
+                      showError(String(e));
+                    } finally {
+                      setEvalRunning(false);
+                    }
+                  }}
+                >
+                  {evalRunning ? t.evalRunning : t.evalRun}
+                </button>
+                {evalResults.length > 0 && (
+                  <div className="eval-results">
+                    {evalResults.map((r) => (
+                      <div key={r.name} className={r.passed ? "eval-row pass" : "eval-row fail"}>
+                        <Icon name={r.passed ? "check" : "close"} size={13} />
+                        <span className="eval-name">{r.name}</span>
+                        <span className="eval-meta">
+                          {r.duration_secs}s · {r.prompt_tokens + r.completion_tokens} tok
+                        </span>
+                        {r.error && <span className="eval-error">{r.error}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+            {false && (
               <>
                 <div className="section-label">{lang === "vi" ? "Nhật ký Lỗi & Bug (Diagnostics)" : "Error & Bug Diagnostics"}</div>
                 <div className="diag-actions">

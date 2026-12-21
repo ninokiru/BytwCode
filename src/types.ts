@@ -252,3 +252,12 @@ export interface UpdateState {
   total?: number;
   error?: string;
 }
+
+export interface EvalResultRow {
+  name: string;
+  passed: boolean;
+  duration_secs: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  error: string | null;
+}

@@ -55,6 +55,11 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **Evaluation harness** — Settings → Diagnostics: point at a folder of
+  `*.json` scenarios (`name, prompt, cwd, timeout_secs, model, expect:
+  files_exist / contains`), run them through real sessions, and get a
+  pass/fail table with duration + token usage. Eval sessions are hidden
+  and deleted afterwards.
 - **Git worktree isolation for parallel agents** — `task` accepts
   `worktree: true`: the subagent runs in an isolated worktree
   (`branch bytw/task-<id>`), and on success the branch is merged back into
