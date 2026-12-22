@@ -55,6 +55,9 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **Fixed a startup UI crash (React #310)** — two hooks in the chat view
+  ran after the no-session early return, so opening a session with saved
+  history crashed the whole app. All chat hooks now run unconditionally.
 - **First Inno release fixes** — ship Vietnamese.isl in installer assets
   (choco Inno Setup lacks unofficial translations), InitializeSetup returns
   Boolean per Inno 6 prototype, tauri signer receives the base64 key body
