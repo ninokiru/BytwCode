@@ -397,12 +397,13 @@ export function Composer({ centered }: { centered?: boolean }) {
             <button
               type="button"
               className={`think-max-btn${thinkLevel !== "default" && thinkLevel !== "none" ? " active" : ""}`}
-              title={t.thinkTitle}
+              title={`${t.thinkTitle}: ${THINK_LABELS[thinkLevel]}`}
               onClick={() => setThinkOpen((v) => !v)}
             >
               <Icon name="sparkles" size={14} />
-              <span className="think-max-label">{THINK_LABELS[thinkLevel]}</span>
-              <Icon name="chevDown" size={11} />
+              {thinkLevel !== "default" && (
+                <span className="think-max-label">{THINK_LABELS[thinkLevel]}</span>
+              )}
             </button>
             {thinkOpen && (
               <div className="think-menu">

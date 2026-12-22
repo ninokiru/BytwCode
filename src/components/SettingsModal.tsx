@@ -6,7 +6,6 @@ import { useStore, useT, showError, readAuditLog, runEvalCompare } from "../stor
 import { Icon, type IconName } from "./Icon";
 import { Select } from "./Select";
 import type { ProviderConfig, ProviderKind, Settings } from "../types";
-import { nextThinkLevel, THINK_LABELS } from "../store";
 import { UpdatePanel } from "./UpdateUI";
 import { clearDiagnostics, formatDiagnosticsReport, subscribeDiagnostics, type DiagnosticEntry } from "../utils/diagnostics";
 
@@ -143,8 +142,6 @@ export function SettingsModal() {
   const setSendOnEnter = useStore((s) => s.setSendOnEnter);
   const reducedMotion = useStore((s) => s.reducedMotion);
   const setReducedMotion = useStore((s) => s.setReducedMotion);
-  const thinkLevel = useStore((s) => s.thinkLevel);
-  const setThinkLevel = useStore((s) => s.setThinkLevel);
   const [diagLogs, setDiagLogs] = useState<DiagnosticEntry[]>([]);
   const [evalFolder, setEvalFolder] = useState("");
   const [evalRunning, setEvalRunning] = useState(false);
@@ -553,19 +550,6 @@ export function SettingsModal() {
                           {sc === "compact" ? "S" : sc === "normal" ? "M" : "L"}
                         </button>
                       ))}
-                    </div>
-                  </div>
-                  <div className="setting-row-between">
-                    <span>{t.thinkTitle} (Ctrl+Shift+T)</span>
-                    <div className="think-wrap">
-                      <button
-                        type="button"
-                        className={`think-max-btn${thinkLevel !== "default" && thinkLevel !== "none" ? " active" : ""}`}
-                        onClick={() => setThinkLevel(nextThinkLevel(thinkLevel))}
-                      >
-                        <Icon name="sparkles" size={14} />
-                        <span>{thinkLevel === "default" ? t.thinkAuto : THINK_LABELS[thinkLevel]}</span>
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -1502,20 +1486,6 @@ export function SettingsModal() {
                         </button>
                       ))}
                     </div>
-                  </div>
-                  <div className="setting-row-between">
-                    <span>{t.thinkTitle}</span>
-                    <button
-                      type="button"
-                      className={`think-max-btn${thinkLevel !== "default" && thinkLevel !== "none" ? " active" : ""}`}
-                      onClick={() =>
-                        setThinkLevel(
-                          nextThinkLevel(thinkLevel),
-                        )}
-                    >
-                      <Icon name="sparkles" size={14} />
-                      <span>{thinkLevel === "default" ? t.thinkAuto : THINK_LABELS[thinkLevel]}</span>
-                    </button>
                   </div>
                 </div>
               </>
