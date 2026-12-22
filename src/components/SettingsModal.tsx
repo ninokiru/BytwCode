@@ -481,6 +481,9 @@ export function SettingsModal() {
   const visibleTabs = navQuery.trim()
     ? tabs.filter((item) => item.label.toLowerCase().includes(navQuery.trim().toLowerCase()))
     : tabs;
+  const ADVANCED = new Set(["router", "eval", "audit", "diagnostics", "archive", "connections"]);
+  const generalTabs = visibleTabs.filter((item) => !ADVANCED.has(item.id));
+  const advancedTabs = visibleTabs.filter((item) => ADVANCED.has(item.id));
 
   return (
     <div className="overlay" onClick={closeSettings}>
@@ -505,7 +508,16 @@ export function SettingsModal() {
               />
               <span className="search-kbd">/</span>
             </div>
-            {visibleTabs.map((item) => (
+            {[generalTabs, advancedTabs].map((group, gi) => (
+              <div className="settings-nav-group" key={gi}>
+                {group.length > 0 && (
+                  <div className="settings-nav-group-label">
+                    {gi === 0
+                      ? (lang === "vi" ? "Cài đặt chung" : "General")
+                      : (lang === "vi" ? "Nâng cao" : "Advanced")}
+                  </div>
+                )}
+                {group.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -516,6 +528,8 @@ export function SettingsModal() {
                 <span>{item.label}</span>
                 {item.badge != null && item.badge > 0 && <span className="nav-badge">{item.badge}</span>}
               </button>
+                ))}
+              </div>
             ))}
           </nav>
 

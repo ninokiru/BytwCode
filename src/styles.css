@@ -4,12 +4,13 @@
    ─────────────────────────────────────────────────────────────── */
 
 :root {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", sans-serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", "Roboto", sans-serif;
   --font-mono: "JetBrains Mono", "Geist Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Light theme — clean, flat, high-contrast (OpenCode / Linear inspired) */
   --bg: #ffffff;
-  --bg-sidebar: #f7f7f8;
+  --bg-sidebar: #f4f5f7;
+  --bg-titlebar: #f9f9fb;
   --bg-surface: #ffffff;
   --bg-elevated: #f2f3f5;
   --bg-hover: rgba(9, 9, 11, 0.045);
@@ -26,10 +27,10 @@
   --border: #e4e4e7;
   --border-strong: #d4d4d8;
 
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-soft: rgba(37, 99, 235, 0.08);
-  --accent-ring: rgba(37, 99, 235, 0.22);
+  --accent: #0f6cbd;
+  --accent-hover: #115ea3;
+  --accent-soft: rgba(15, 108, 189, 0.09);
+  --accent-ring: rgba(15, 108, 189, 0.24);
 
   --green: #16a34a;
   --green-soft: rgba(22, 163, 74, 0.1);
@@ -53,14 +54,15 @@
   --radius-lg: 12px;
   --radius-xl: 14px;
   --sidebar-w: 264px;
-  --topbar-h: 48px;
+  --topbar-h: 44px;
 }
 
 [data-theme="dark"] {
-  --bg: #0c0c0e;
-  --bg-sidebar: #111114;
-  --bg-surface: #16161a;
-  --bg-elevated: #1c1c21;
+  --bg: #1a1b1e;
+  --bg-sidebar: #202125;
+  --bg-titlebar: #232428;
+  --bg-surface: #232428;
+  --bg-elevated: #2a2b30;
   --bg-hover: rgba(255, 255, 255, 0.05);
   --bg-active: rgba(255, 255, 255, 0.085);
   --bg-user: #1b1b20;
@@ -2668,46 +2670,38 @@ button:disabled {
   border-radius: 50%;
 }
 
-/* ── OpenCode / Linear / Zed Restrained Engineering Aesthetic ─── */
+/* ── Desktop depth pass (Windows 11 office-app feel) ──────────────────
+   This block intentionally re-asserts the effective tokens AFTER the base
+   section: sidebar/titlebar sit on a tinted layer, content on clean white,
+   one Windows-blue accent. Keep values in sync with the top :root. */
 :root {
-  --bg: #ffffff;
-  --bg-sidebar: #f7f7f8;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f4f4f5;
-  --bg-hover: rgba(0, 0, 0, 0.045);
-  --bg-active: rgba(0, 0, 0, 0.07);
-  --bg-user: #f4f4f5;
-  --border: #e4e4e7;
-  --border-strong: #d4d4d8;
-  --ink: #09090b;
-  --ink-2: #52525b;
-  --ink-3: #8b8b96;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-soft: rgba(37, 99, 235, 0.08);
-  --accent-ring: rgba(37, 99, 235, 0.18);
+  --bg-sidebar: #f4f5f7;
+  --bg-titlebar: #f9f9fb;
+  --bg-elevated: #f3f4f6;
+  --bg-user: #f4f5f7;
+  --accent: #0f6cbd;
+  --accent-hover: #115ea3;
+  --accent-soft: rgba(15, 108, 189, 0.09);
+  --accent-ring: rgba(15, 108, 189, 0.24);
 }
 
 [data-theme="dark"] {
-  --bg: #0c0c0e;
-  --bg-sidebar: #111114;
-  --bg-surface: #141418;
-  --bg-elevated: #19191e;
-  --bg-hover: rgba(255, 255, 255, 0.05);
-  --bg-active: rgba(255, 255, 255, 0.085);
-  --bg-user: #1c1c22;
-  --bg-code: #09090b;
-  --fg-code: #e4e4e7;
-  --bg-glass: rgba(12, 12, 14, 0.85);
-  --border: rgba(255, 255, 255, 0.075);
-  --border-strong: rgba(255, 255, 255, 0.13);
-  --ink: #f4f4f5;
-  --ink-2: #a1a1aa;
+  --bg: #1a1b1e;
+  --bg-sidebar: #202125;
+  --bg-titlebar: #232428;
+  --bg-surface: #232428;
+  --bg-elevated: #2a2b30;
+  --bg-user: #26272b;
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --ink: #e8e8ea;
+  --ink-2: #a8a8b0;
   --ink-3: #6c6c77;
-  --accent: #60a5fa;
-  --accent-hover: #93c5fd;
-  --accent-soft: rgba(96, 165, 250, 0.1);
-  --accent-ring: rgba(96, 165, 250, 0.22);
+  --accent: #4da3ff;
+  --accent-hover: #6cb5ff;
+  --accent-soft: rgba(77, 163, 255, 0.14);
+  --accent-ring: rgba(77, 163, 255, 0.28);
+  --bg-glass: rgba(26, 27, 30, 0.86);
 }
 
 .main {
@@ -5345,4 +5339,139 @@ button:disabled {
 .stop-btn {
   height: 30px;
   border-radius: 8px;
+}
+
+/* ---- Desktop depth pass: title bar, composer rows, sidebar rhythm ------ */
+.topbar {
+  height: 44px;
+  background: var(--bg-titlebar);
+}
+.topbar-title {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 8px;
+}
+.titlebar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 550;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.titlebar-btn:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
+}
+.titlebar-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.titlebar-count {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Composer: input row + control foot */
+.composer-input-row {
+  display: flex;
+  align-items: flex-start;
+}
+.composer-input-row textarea {
+  flex: 1;
+}
+.composer-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  margin-top: 6px;
+}
+.composer-foot .attach-btn {
+  margin: 0;
+}
+.composer-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  margin: 0 2px;
+  flex: 0 0 auto;
+}
+.composer-spacer {
+  flex: 1;
+}
+.composer-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 8px;
+}
+.composer-foot .agent-seg-btn {
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.usage-chip {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+/* Settings nav groups */
+.settings-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+.settings-nav-group-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+  padding: 6px 11px 3px;
+}
+
+/* Sidebar rhythm: 36px rows, calmer surface */
+.sidebar {
+  background: var(--bg-sidebar);
+}
+.session-item {
+  min-height: 36px;
+}
+.session-group-label {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding: 12px 12px 4px;
+}
+
+/* Message depth: user bubble subtle, assistant spacious */
+.msg.user .user-bubble {
+  background: var(--bg-user);
+  border: none;
+  border-radius: 10px 10px 3px 10px;
 }

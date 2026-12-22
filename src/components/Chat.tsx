@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useStore, useT, showError, THINK_BUDGET, THINK_LABELS, type ThinkLevel } from "../store";
+import { useStore, useT, showError, THINK_BUDGET, THINK_LABELS, type ThinkLevel, type AgentMode } from "../store";
+import { ModelPicker } from "./ModelPicker";
+import { fmtCost } from "../utils/format";
 import { Mark } from "./Mark";
 import { Icon, type IconName } from "./Icon";
 import type { CheckpointMeta, ImageAttachment, Message } from "../types";
@@ -37,12 +39,25 @@ export function Composer({ centered }: { centered?: boolean }) {
   const compacting = useStore((s) => s.compacting);
   const send = useStore((s) => s.send);
   const compact = useStore((s) => s.compact);
+  const settings = useStore((s) => s.settings);
   const thinkLevel = useStore((s) => s.thinkLevel);
   const setThinkLevel = useStore((s) => s.setThinkLevel);
   const modelCaps = useStore((s) => s.modelCaps);
   const loadModelCaps = useStore((s) => s.loadModelCaps);
   const selectedModel = useStore((s) => s.selectedModel);
+  const setSelectedModel = useStore((s) => s.setSelectedModel);
+  const selectedAgent = useStore((s) => s.selectedAgent);
+  const setSelectedAgent = useStore((s) => s.setSelectedAgent);
+  const stop = useStore((s) => s.stop);
+  const openUsage = useStore((s) => s.openUsage);
   const sendOnEnter = useStore((s) => s.sendOnEnter);
+  const agentModes: { id: AgentMode; label: string; desc: string }[] = [
+    { id: "build", label: t.agentBuild, desc: t.agentBuildDesc },
+    { id: "plan", label: t.agentPlan, desc: t.agentPlanDesc },
+    { id: "review", label: t.agentReview, desc: t.agentReviewDesc },
+  ];
+  const value = selectedModel ? `${selectedModel.provider}||${selectedModel.model}` : "";
+  const usage = data?.session.usage;
   const currentModel = selectedModel?.model ?? "";
   const caps = currentModel ? modelCaps[currentModel] : undefined;
   // Unknown models default to showing the picker (never hides capability).
@@ -302,6 +317,19 @@ export function Composer({ centered }: { centered?: boolean }) {
           >
             <Icon name="clip" size={16} />
           </button>
+          {(running || locked) && (
+            <div className="composer-status">
+              <span className={`status ${data?.status}`}>
+                <span className="status-dot" />
+                {data?.status === "waiting_permission" ? t.waitingApproval : t.running}
+              </span>
+              <button type="button" className="stop-btn" onClick={() => void stop()}>
+                <Icon name="stop" size={11} />
+                <span>{t.stop}</span>
+              </button>
+            </div>
+          )}
+          <div className="composer-input-row">
           <textarea
             ref={textareaRef}
             value={draft}
@@ -377,6 +405,8 @@ export function Composer({ centered }: { centered?: boolean }) {
             }}
             rows={centered ? 2 : 1}
           />
+          </div>
+          <div className="composer-foot">
           <button
             type="button"
             className="attach-btn"
@@ -436,6 +466,37 @@ export function Composer({ centered }: { centered?: boolean }) {
             )}
           </div>
           )}
+          <div className="composer-sep" aria-hidden="true" />
+          <div className="agent-seg" role="group" aria-label={t.agentMode}>
+            {agentModes.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`agent-seg-btn${selectedAgent === m.id ? " active" : ""}`}
+                title={m.desc}
+                disabled={locked}
+                onClick={() => setSelectedAgent(m.id)}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <ModelPicker
+            providers={settings?.providers ?? []}
+            value={value}
+            onChange={(provider, model) => setSelectedModel({ provider, model })}
+          />
+          <div className="composer-spacer" />
+          {usage && (usage.prompt_tokens > 0 || usage.completion_tokens > 0) && (
+            <button
+              type="button"
+              className="usage-chip"
+              title={`${fmtTokens(usage.prompt_tokens)} in / ${fmtTokens(usage.completion_tokens)} out · ~${fmtCost(usage.cost_usd)}`}
+              onClick={openUsage}
+            >
+              {fmtTokens(usage.prompt_tokens)}→{fmtTokens(usage.completion_tokens)} · {fmtCost(usage.cost_usd)}
+            </button>
+          )}
           <button
             type="button"
             className="send-btn"
@@ -445,6 +506,7 @@ export function Composer({ centered }: { centered?: boolean }) {
           >
             <Icon name="send" size={16} strokeWidth={2.2} />
           </button>
+          </div>
         </div>
         {!centered && <div className="composer-hint">{t.composerHint}</div>}
       </div>

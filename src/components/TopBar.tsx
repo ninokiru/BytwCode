@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import { ModelPicker } from "./ModelPicker";
 import { invoke } from "@tauri-apps/api/core";
-import { useStore, useT, showError, type AgentMode } from "../store";
-import { fmtTokens, fmtCost } from "../utils/format";
-import type { CheckpointMeta, SessionUsage } from "../types";
+import { useStore, useT, showError } from "../store";
+import type { CheckpointMeta } from "../types";
 
 export function TopBar({
   onOpenPalette,
@@ -26,17 +24,12 @@ export function TopBar({
   const t = useT();
   const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
   const settings = useStore((s) => s.settings);
-  const selectedModel = useStore((s) => s.selectedModel);
-  const setSelectedModel = useStore((s) => s.setSelectedModel);
-  const selectedAgent = useStore((s) => s.selectedAgent);
-  const setSelectedAgent = useStore((s) => s.setSelectedAgent);
   const changeCwd = useStore((s) => s.changeCwd);
   const addProject = useStore((s) => s.addProject);
   const removeProject = useStore((s) => s.removeProject);
   const switchProject = useStore((s) => s.switchProject);
-  const stop = useStore((s) => s.stop);
   const openSettings = useStore((s) => s.openSettings);
-  const openUsage = useStore((s) => s.openUsage);
+  const settingsOpen = useStore((s) => s.settingsOpen);
   const revokeGrant = useStore((s) => s.revokeGrant);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const toggleSidebar = useStore((s) => s.toggleSidebar);
@@ -77,15 +70,11 @@ export function TopBar({
     };
   }, [grantsOpen, cpOpen, gitOpen]);
 
-  const busy = data?.status === "running" || data?.status === "waiting_permission";
   const sid = data?.session.id ?? null;
   const cwd = data?.session.cwd ?? null;
   const projects = data?.session.projects ?? [];
   const folder = cwd ? cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() : null;
   const grants = data?.session.grants ?? [];
-  const usage: SessionUsage | undefined = data?.session.usage;
-
-  const value = selectedModel ? `${selectedModel.provider}||${selectedModel.model}` : "";
 
   const loadCheckpoints = async () => {
     if (!sid) return;
@@ -151,11 +140,9 @@ export function TopBar({
     }
   };
 
-  const agentModes: { id: AgentMode; label: string; desc: string }[] = [
-    { id: "build", label: t.agentBuild, desc: t.agentBuildDesc },
-    { id: "plan", label: t.agentPlan, desc: t.agentPlanDesc },
-    { id: "review", label: t.agentReview, desc: t.agentReviewDesc },
-  ];
+  const changedCount = checkpoints
+    ? new Set(checkpoints.flatMap((c) => c.paths.map((p) => p.path))).size
+    : 0;
 
   return (
     <header className="topbar">
@@ -414,72 +401,43 @@ export function TopBar({
         )}
       </div>
 
+      <div className="topbar-title" title={data?.session.title ?? ""}>
+        {data?.session.title || " "}
+      </div>
+
       <div className="topbar-right">
-        <div className="agent-seg" role="group" aria-label={t.agentMode}>
-          {agentModes.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`agent-seg-btn${selectedAgent === m.id ? " active" : ""}`}
-              title={m.desc}
-              disabled={busy}
-              onClick={() => setSelectedAgent(m.id)}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-
-        <ModelPicker
-          providers={settings?.providers ?? []}
-          value={value}
-          onChange={(provider, model) => setSelectedModel({ provider, model })}
-        />
-
-        {busy && (
-          <>
-            <span className={`status ${data?.status}`}>
-              <span className="status-dot" />
-              {data?.status === "waiting_permission" ? t.waitingApproval : t.running}
-            </span>
-            <button type="button" className="stop-btn" onClick={() => void stop()}>
-              <Icon name="stop" size={12} />
-              <span>{t.stop}</span>
-            </button>
-          </>
+        {sid && (
+          <button
+            type="button"
+            className={`titlebar-btn${diffOpen ? " active" : ""}`}
+            title={t.gitDiff}
+            onClick={onToggleDiff}
+          >
+            <Icon name="file" size={15} />
+            <span>{t.changesLabel}</span>
+            {changedCount > 0 && <span className="titlebar-count">{changedCount}</span>}
+          </button>
         )}
-
-        {usage && (usage.prompt_tokens > 0 || usage.completion_tokens > 0) && (() => {
-          const ctxLimit = settings?.context_limit || 128000;
-          // Estimate current context window from actual messages (not cumulative session prompt_tokens).
-          let estChars = 0;
-          let estImages = 0;
-          for (const m of data?.session.messages ?? []) {
-            for (const b of m.blocks) {
-              if (b.type === "text") estChars += b.text.length;
-              else if (b.type === "thinking") estChars += b.thinking.length;
-              else if (b.type === "tool_result") estChars += b.content.length;
-              else if (b.type === "tool_use") estChars += JSON.stringify(b.input ?? "").length + b.name.length;
-              else if (b.type === "image") estImages += 1;
-            }
-          }
-          const estCtx = Math.round(estChars / 3.5) + estImages * 1600;
-          const pct = Math.min(100, Math.round((estCtx / ctxLimit) * 100));
-          const level = pct >= 90 ? "high" : pct >= 70 ? "warn" : "ok";
-          return (
-            <button
-              type="button"
-              className="usage-chip"
-              title={`Total: ${fmtTokens(usage.prompt_tokens)} in / ${fmtTokens(usage.completion_tokens)} out · ~${fmtCost(usage.cost_usd)} | Est. context: ~${fmtTokens(estCtx)} / ${fmtTokens(ctxLimit)} (${pct}%)`}
-              onClick={openUsage}
-            >
-              <span className={`ctx-bar ${level}`} aria-hidden="true">
-                <span className="ctx-bar-fill" style={{ width: `${pct}%` }} />
-              </span>
-              {fmtTokens(usage.prompt_tokens)}→{fmtTokens(usage.completion_tokens)} · {fmtCost(usage.cost_usd)}
-            </button>
-          );
-        })()}
+        {sid && onToggleTerminal && (
+          <button
+            type="button"
+            className={`titlebar-btn${terminalOpen ? " active" : ""}`}
+            title="Terminal"
+            onClick={onToggleTerminal}
+          >
+            <Icon name="terminal" size={15} />
+            <span>Terminal</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className={`titlebar-btn${settingsOpen ? " active" : ""}`}
+          title={t.settings}
+          onClick={openSettings}
+        >
+          <Icon name="gear" size={15} />
+          <span>{t.settings}</span>
+        </button>
 
         {sid && onToggleTerminal && (
           <button
