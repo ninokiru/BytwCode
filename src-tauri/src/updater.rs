@@ -17,8 +17,11 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
 /// Where the manifest lives (stable "latest" pointer on GitHub Releases).
-const MANIFEST_URL: &str =
-    "https://github.com/ninokiru/BytwCode/releases/latest/download/latest.json";
+// NOTE: `releases/latest/download/…` is NOT usable here — this repo only
+// publishes prereleases (beta channel) and GitHub's `releases/latest`
+// endpoint ignores prereleases entirely (it 404s). The manifest therefore
+// lives as a release ASSET and is located through the releases API instead.
+const RELEASES_API: &str = "https://api.github.com/repos/ninokiru/BytwCode/releases";
 /// Only URLs under this prefix may ever be downloaded & executed.
 const DOWNLOAD_PREFIX: &str = "https://github.com/ninokiru/BytwCode/releases/download/";
 /// Minisign public key (matches TAURI_SIGNING_PRIVATE_KEY used to sign on CI).
@@ -236,17 +239,57 @@ async fn download_and_install_inner(app: &AppHandle) -> Result<(), String> {
 async fn fetch_manifest(app: &AppHandle) -> Result<UpdateManifest, String> {
     // Test/seam: an env override is handy for CI smoke tests but restricted to
     // the same host so it can never become an SSRF gadget.
-    let url = std::env::var("BYTW_UPDATE_MANIFEST_URL")
+    let override_url = std::env::var("BYTW_UPDATE_MANIFEST_URL")
         .ok()
-        .filter(|u| u.starts_with("https://github.com/ninokiru/BytwCode/"))
-        .unwrap_or_else(|| MANIFEST_URL.to_string());
+        .filter(|u| u.starts_with("https://github.com/ninokiru/BytwCode/"));
     let _ = app; // AppHandle kept for future rate-limit/status plumbing
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| format!("http client: {e}"))?;
+
+    // Direct manifest URL when overridden; otherwise locate the newest
+    // release's latest.json asset through the API (prerelease-safe).
+    if let Some(url) = override_url {
+        return fetch_manifest_at(&client, &url).await;
+    }
     let resp = client
-        .get(&url)
+        .get(RELEASES_API)
+        .query(&[("per_page", "10")])
+        .header("User-Agent", format!("BytwCode/{BUILD_VERSION}"))
+        .send()
+        .await
+        .map_err(|e| format!("update check failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("update check failed: HTTP {}", resp.status()));
+    }
+    let releases: Vec<serde_json::Value> = resp
+        .json()
+        .await
+        .map_err(|e| format!("invalid releases list: {e}"))?;
+    let manifest_asset = releases
+        .iter()
+        .filter(|r| r.get("draft").and_then(|d| d.as_bool()) != Some(true))
+        .find_map(|r| {
+            r.get("assets")
+                .and_then(|a| a.as_array())
+                .and_then(|assets| {
+                    assets
+                        .iter()
+                        .find(|a| a.get("name").and_then(|n| n.as_str()) == Some("latest.json"))
+                })
+                .and_then(|a| a.get("browser_download_url").and_then(|u| u.as_str()).map(String::from))
+        })
+        .ok_or_else(|| "no release carries a latest.json manifest".to_string())?;
+    if !manifest_asset.starts_with("https://github.com/ninokiru/BytwCode/releases/download/") {
+        return Err("manifest asset URL is not on the allowlist".to_string());
+    }
+    fetch_manifest_at(&client, &manifest_asset).await
+}
+
+async fn fetch_manifest_at(client: &reqwest::Client, url: &str) -> Result<UpdateManifest, String> {
+    let resp = client
+        .get(url)
         .header("User-Agent", format!("BytwCode/{BUILD_VERSION}"))
         .send()
         .await

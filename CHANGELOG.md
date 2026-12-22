@@ -62,6 +62,9 @@ All notable changes to **BytwCode** — latest first.
   52-icon set is redrawn on a consistent 24px grid; provider presets are
   popular-first with a search box and a "show more" expander; settings tabs
   are fully bilingual and the modal gets a modern card-based refresh.
+- **Updater channel fix** — update checks now locate the manifest through
+  the GitHub releases API (releases/latest 404s because every build is a
+  prerelease on the beta channel), so auto-update actually resolves.
 - **Fixed a startup UI crash (React #310)** — two hooks in the chat view
   ran after the no-session early return, so opening a session with saved
   history crashed the whole app. All chat hooks now run unconditionally.
