@@ -629,7 +629,7 @@ button:disabled {
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   color: var(--ink-2);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 11.5px;
   white-space: nowrap;
   transition: border-color 0.15s ease, color 0.15s ease;
@@ -769,7 +769,6 @@ button:disabled {
   transition: width 0.2s ease;
 }
 .update-pct {
-  font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--ink-2);
 }
@@ -5583,4 +5582,26 @@ button:disabled {
 .topbar {
   background: var(--bg);
   border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+/* ---- Typography polish (message-first hierarchy) ---------------------- */
+.msg-assistant-body {
+  font-size: 14.75px;
+  line-height: 1.7;
+  letter-spacing: 0.1px;
+}
+.assistant-name {
+  font-size: 13px;
+  font-weight: 650;
+}
+.user-text {
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+.session-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+.session-group-label {
+  font-weight: 650;
 }

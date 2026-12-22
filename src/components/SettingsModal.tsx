@@ -1868,7 +1868,7 @@ function EvalPanel({ lang }: { lang: "vi" | "en" }) {
                     <tr key={r.name} style={{ borderTop: "1px solid var(--border)" }}>
                       <td style={{ padding: "3px 6px" }}>{r.name}</td>
                       <td style={{ textAlign: "center" }}>
-                        {r.passed ? "✅" : "❌"}
+                        <Icon name={r.passed ? "check" : "close"} size={13} />
                       </td>
                       <td style={{ textAlign: "center" }}>{r.duration_secs.toFixed(1)}</td>
                       <td style={{ textAlign: "center" }}>
