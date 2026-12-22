@@ -6,7 +6,7 @@ import { useStore, useT, showError, readAuditLog, runEvalCompare } from "../stor
 import { Icon, type IconName } from "./Icon";
 import { Select } from "./Select";
 import type { ProviderConfig, ProviderKind, Settings } from "../types";
-import { nextThinkLevel } from "../store";
+import { nextThinkLevel, THINK_LABELS } from "../store";
 import { UpdatePanel } from "./UpdateUI";
 import { clearDiagnostics, formatDiagnosticsReport, subscribeDiagnostics, type DiagnosticEntry } from "../utils/diagnostics";
 
@@ -425,6 +425,14 @@ export function SettingsModal() {
 
   const modelPairs = cleanModels(parsedProviders);
 
+  const [presetFilter, setPresetFilter] = useState("");
+  const [showAllPresets, setShowAllPresets] = useState(false);
+  const POPULAR_FIRST = ["Anthropic", "OpenAI", "DeepSeek", "OpenRouter", "Google", "Groq", "Ollama", "LM Studio", "Qwen", "GLM", "Kimi", "Zhipu"];
+  const sortedPresets = [...PROVIDER_PRESETS].sort((a, b) => {
+    const ra = POPULAR_FIRST.findIndex((x) => a.label.includes(x));
+    const rb = POPULAR_FIRST.findIndex((x) => b.label.includes(x));
+    return (ra === -1 ? 99 : ra) - (rb === -1 ? 99 : rb) || a.label.localeCompare(b.label);
+  });
   const addPreset = (p: QuickPreset) => {
     let name = p.name;
     let n = 2;
@@ -453,23 +461,23 @@ export function SettingsModal() {
   const errCount = diagLogs.filter((d) => d.level === "error").length;
   const tabs: { id: SettingsTab; label: string; icon: IconName; badge?: number }[] = [
     { id: "general", label: lang === "vi" ? "General" : "General", icon: "sliders" },
-    { id: "appearance", label: "Appearance", icon: "palette" },
-    { id: "shortcuts", label: "Keybindings", icon: "keyboard" },
-    { id: "snapshots", label: "SnapShots", icon: "camera" },
-    { id: "providers", label: "Providers", icon: "bot" },
+    { id: "appearance", label: lang === "vi" ? "Giao diện" : "Appearance", icon: "palette" },
+    { id: "shortcuts", label: lang === "vi" ? "Phím tắt" : "Keybindings", icon: "keyboard" },
+    { id: "snapshots", label: lang === "vi" ? "Snapshot" : "Snapshots", icon: "camera" },
+    { id: "providers", label: lang === "vi" ? "Nhà cung cấp" : "Providers", icon: "bot" },
     { id: "generation", label: lang === "vi" ? "Generation" : "Generation", icon: "cpu" },
-    { id: "integrations", label: "Integrations", icon: "grid" },
+    { id: "integrations", label: lang === "vi" ? "Tích hợp" : "Integrations", icon: "grid" },
     { id: "mcp", label: "Plugins / MCP", icon: "plug" },
-    { id: "skills", label: "Skills", icon: "sparkles" },
-    { id: "scheduled", label: "Scheduled Tasks", icon: "calendar" },
-    { id: "source", label: "Source Control", icon: "branch" },
-    { id: "storage", label: "Storage", icon: "database" },
-    { id: "connections", label: "Connections", icon: "link" },
-    { id: "archive", label: "Archive", icon: "archive" },
+    { id: "skills", label: lang === "vi" ? "Kỹ năng" : "Skills", icon: "sparkles" },
+    { id: "scheduled", label: lang === "vi" ? "Tác vụ định kỳ" : "Scheduled Tasks", icon: "calendar" },
+    { id: "source", label: lang === "vi" ? "Mã nguồn" : "Source Control", icon: "branch" },
+    { id: "storage", label: lang === "vi" ? "Lưu trữ" : "Storage", icon: "database" },
+    { id: "connections", label: lang === "vi" ? "Kết nối" : "Connections", icon: "link" },
+    { id: "archive", label: lang === "vi" ? "Lưu trữ cũ" : "Archive", icon: "archive" },
     { id: "security", label: t.tabSecurity, icon: "shield" },
     { id: "audit", label: lang === "vi" ? "Nhật ký quyền" : "Permission audit", icon: "scroll" },
     { id: "eval", label: lang === "vi" ? "So sánh model" : "Eval compare", icon: "chart" },
-    { id: "router", label: "Router", icon: "zap" },
+    { id: "router", label: lang === "vi" ? "Bộ định tuyến" : "Router", icon: "zap" },
     { id: "diagnostics", label: lang === "vi" ? "Diagnostics" : "Diagnostics", icon: "bug", badge: errCount },
     { id: "updates", label: t.tabUpdates, icon: "refresh" },
   ];
@@ -552,24 +560,11 @@ export function SettingsModal() {
                     <div className="think-wrap">
                       <button
                         type="button"
-                        className={`think-max-btn${thinkLevel !== "auto" && thinkLevel !== "off" ? " active" : ""}`}
-                        onClick={() =>
-                          setThinkLevel(
-                            thinkLevel === "max"
-                              ? "off"
-                              : thinkLevel === "off"
-                                ? "medium"
-                                : thinkLevel === "medium"
-                                  ? "high"
-                                  : thinkLevel === "high"
-                                    ? "max"
-                                    : thinkLevel === "auto"
-                                      ? "off"
-                                      : "auto",
-                          )}
+                        className={`think-max-btn${thinkLevel !== "default" && thinkLevel !== "none" ? " active" : ""}`}
+                        onClick={() => setThinkLevel(nextThinkLevel(thinkLevel))}
                       >
                         <Icon name="sparkles" size={14} />
-                        <span>{thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax" | "thinkUltra"]}</span>
+                        <span>{thinkLevel === "default" ? t.thinkAuto : THINK_LABELS[thinkLevel]}</span>
                       </button>
                     </div>
                   </div>
@@ -598,8 +593,19 @@ export function SettingsModal() {
             {tab === "providers" && (
               <>
                 <div className="section-label">{t.providersSection}</div>
+                <label className="field">
+                  <input
+                    className="full"
+                    placeholder={t.presetSearch}
+                    value={presetFilter}
+                    onChange={(e) => { setPresetFilter(e.target.value); setShowAllPresets(true); }}
+                  />
+                </label>
                 <div className="preset-row">
-                  {PROVIDER_PRESETS.map((p) => (
+                  {(showAllPresets || presetFilter
+                    ? sortedPresets.filter((p) => p.label.toLowerCase().includes(presetFilter.trim().toLowerCase()))
+                    : sortedPresets.slice(0, 8)
+                  ).map((p) => (
                     <button
                       key={p.label}
                       type="button"
@@ -609,6 +615,11 @@ export function SettingsModal() {
                       <Icon name="plus" size={11} /> {p.label}
                     </button>
                   ))}
+                  {!showAllPresets && !presetFilter && (
+                    <button type="button" className="preset-chip more" onClick={() => setShowAllPresets(true)}>
+                      +{PROVIDER_PRESETS.length - 8} {t.showMore}
+                    </button>
+                  )}
                 </div>
                 {draft.providers.length === 0 && (
                   <div className="empty-hint">{t.noProvidersHint}</div>
@@ -1496,14 +1507,14 @@ export function SettingsModal() {
                     <span>{t.thinkTitle}</span>
                     <button
                       type="button"
-                      className={`think-max-btn${thinkLevel !== "auto" && thinkLevel !== "off" ? " active" : ""}`}
+                      className={`think-max-btn${thinkLevel !== "default" && thinkLevel !== "none" ? " active" : ""}`}
                       onClick={() =>
                         setThinkLevel(
                           nextThinkLevel(thinkLevel),
                         )}
                     >
                       <Icon name="sparkles" size={14} />
-                      <span>{thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax"]}</span>
+                      <span>{thinkLevel === "default" ? t.thinkAuto : THINK_LABELS[thinkLevel]}</span>
                     </button>
                   </div>
                 </div>

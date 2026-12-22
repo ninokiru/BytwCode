@@ -1427,3 +1427,10 @@ pub async fn read_audit_log(app: AppHandle, limit: Option<u32>) -> Result<Vec<St
     }
     Ok(lines)
 }
+
+/// Resolves a model's capability set (registry prefix match + manual
+/// overrides) so the UI can show/hide reasoning controls per model.
+#[tauri::command]
+pub async fn model_caps(app: AppHandle, model: String) -> Result<crate::capabilities::ModelCaps, String> {
+    Ok(crate::capabilities::resolve(&app, &model))
+}

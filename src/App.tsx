@@ -75,7 +75,7 @@ export default function App() {
   }, [fontScale]);
 
   useEffect(() => {
-    const active = thinkLevel !== "auto" && thinkLevel !== "off";
+    const active = thinkLevel !== "default" && thinkLevel !== "none";
     document.documentElement.setAttribute("data-think-max", active ? "on" : "off");
   }, [thinkLevel]);
 
@@ -110,7 +110,7 @@ export default function App() {
   }, [toggleSidebar, thinkLevel, setThinkLevel, newSession, openSettings]);
 
   return (
-    <div className={`app${sidebarOpen ? "" : " sidebar-collapsed"}${thinkLevel !== "auto" && thinkLevel !== "off" ? " think-max-active" : ""}`}>
+    <div className={`app${sidebarOpen ? "" : " sidebar-collapsed"}${thinkLevel !== "default" && thinkLevel !== "none" ? " think-max-active" : ""}`}>
       <Sidebar />
       {sidebarOpen && <div className="sidebar-backdrop" onClick={toggleSidebar} />}
       <div className="main">

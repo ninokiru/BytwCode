@@ -55,6 +55,13 @@ All notable changes to **BytwCode** — latest first.
 - **Multi-project workspace** — a session can register several project
   folders (top-bar chips: add / switch primary / remove). Tools may touch
   any registered root; the workspace confinement check enforces all of them.
+- **Composer & settings polish** — reasoning-effort picker uses English
+  level names (Default/None/Low/Medium/High/Extra high/Max) and appears only
+  for models whose resolved capabilities include reasoning; a fresh chat is
+  created on every launch (yesterday's empty sessions are pruned); the whole
+  52-icon set is redrawn on a consistent 24px grid; provider presets are
+  popular-first with a search box and a "show more" expander; settings tabs
+  are fully bilingual and the modal gets a modern card-based refresh.
 - **Fixed a startup UI crash (React #310)** — two hooks in the chat view
   ran after the no-session early return, so opening a session with saved
   history crashed the whole app. All chat hooks now run unconditionally.

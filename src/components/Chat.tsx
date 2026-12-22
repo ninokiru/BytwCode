@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { useStore, useT, showError, THINK_BUDGET, type ThinkLevel } from "../store";
+import { useStore, useT, showError, THINK_BUDGET, THINK_LABELS, type ThinkLevel } from "../store";
 import { Mark } from "./Mark";
 import { Icon, type IconName } from "./Icon";
 import type { CheckpointMeta, ImageAttachment, Message } from "../types";
@@ -39,7 +39,20 @@ export function Composer({ centered }: { centered?: boolean }) {
   const compact = useStore((s) => s.compact);
   const thinkLevel = useStore((s) => s.thinkLevel);
   const setThinkLevel = useStore((s) => s.setThinkLevel);
+  const modelCaps = useStore((s) => s.modelCaps);
+  const loadModelCaps = useStore((s) => s.loadModelCaps);
+  const selectedModel = useStore((s) => s.selectedModel);
   const sendOnEnter = useStore((s) => s.sendOnEnter);
+  const currentModel = selectedModel?.model ?? "";
+  const caps = currentModel ? modelCaps[currentModel] : undefined;
+  // Unknown models default to showing the picker (never hides capability).
+  const modelSupportsThink = caps ? caps.reasoning : true;
+
+  useEffect(() => {
+    if (currentModel && !modelCaps[currentModel]) void loadModelCaps(currentModel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentModel]);
+
   const [draft, setDraft] = useState("");
   const [atts, setAtts] = useState<PendingImage[]>([]);
   const [fileAtts, setFileAtts] = useState<string[]>([]);
@@ -177,7 +190,7 @@ export function Composer({ centered }: { centered?: boolean }) {
       data: a.data,
     }));
     const files = fileAtts;
-    const thinking = thinkLevel === "auto" ? null : THINK_BUDGET[thinkLevel];
+    const thinking = thinkLevel === "default" ? null : THINK_BUDGET[thinkLevel];
     setDraft("");
     setAtts([]);
     setFileAtts([]);
@@ -262,7 +275,7 @@ export function Composer({ centered }: { centered?: boolean }) {
           </div>
         )}
         <div
-          className={`composer-box${running ? " is-running" : ""}${thinkLevel !== "auto" && thinkLevel !== "off" ? " think-max" : ""}`}
+          className={`composer-box${running ? " is-running" : ""}${thinkLevel !== "default" && thinkLevel !== "none" ? " think-max" : ""}`}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
@@ -379,32 +392,31 @@ export function Composer({ centered }: { centered?: boolean }) {
           >
             <Icon name="file" size={15} />
           </button>
+          {modelSupportsThink && (
           <div className="think-wrap" ref={thinkWrapRef}>
             <button
               type="button"
-              className={`think-max-btn${thinkLevel !== "auto" && thinkLevel !== "off" ? " active" : ""}`}
+              className={`think-max-btn${thinkLevel !== "default" && thinkLevel !== "none" ? " active" : ""}`}
               title={t.thinkTitle}
               onClick={() => setThinkOpen((v) => !v)}
             >
               <Icon name="sparkles" size={14} />
-              <span className="think-max-label">
-                {thinkLevel === "auto" ? t.thinkAuto : t[`think${thinkLevel[0].toUpperCase()}${thinkLevel.slice(1)}` as "thinkOff" | "thinkLow" | "thinkMedium" | "thinkHigh" | "thinkMax" | "thinkUltra"]}
-              </span>
+              <span className="think-max-label">{THINK_LABELS[thinkLevel]}</span>
               <Icon name="chevDown" size={11} />
             </button>
             {thinkOpen && (
               <div className="think-menu">
                 {(
                   [
-                    ["auto", t.thinkAuto],
-                    ["off", t.thinkOff],
-                    ["low", t.thinkLow],
-                    ["medium", t.thinkMedium],
-                    ["high", t.thinkHigh],
-                    ["max", t.thinkMax],
-                    ["ultra", t.thinkUltra],
-                  ] as [ThinkLevel, string][]
-                ).map(([id, label]) => (
+                    "default",
+                    "none",
+                    "low",
+                    "medium",
+                    "high",
+                    "extra",
+                    "max",
+                  ] as ThinkLevel[]
+                ).map((id) => (
                   <button
                     type="button"
                     key={id}
@@ -415,13 +427,14 @@ export function Composer({ centered }: { centered?: boolean }) {
                     }}
                   >
                     <Icon name="sparkles" size={12} />
-                    <span className="menu-name">{label}</span>
+                    <span className="menu-name">{THINK_LABELS[id]}</span>
                     {thinkLevel === id && <Icon name="check" size={12} />}
                   </button>
                 ))}
               </div>
             )}
           </div>
+          )}
           <button
             type="button"
             className="send-btn"

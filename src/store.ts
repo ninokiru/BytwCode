@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { UpdateCheck } from "./types";
-import type { ContextDiagnostics, EvalResultRow } from "./types";
+import type { ContextDiagnostics, EvalResultRow, ModelCaps } from "./types";
 import {
   isPermissionGranted,
   requestPermission,
@@ -142,6 +142,8 @@ interface Store {
   sidebarOpen: boolean;
   starredIds: string[];
   thinkLevel: ThinkLevel;
+  modelCaps: Record<string, ModelCaps>;
+  loadModelCaps: (model: string) => Promise<void>;
   fontScale: FontScale;
   sendOnEnter: boolean;
   reducedMotion: boolean;
@@ -259,6 +261,7 @@ export const useStore = create<Store>()((set, get) => ({
   sidebarOpen: detectSidebarOpen(),
   starredIds: detectStarred(),
   thinkLevel: detectThinkLevel(),
+  modelCaps: {},
   fontScale: detectFontScale(),
   sendOnEnter: detectBool("bytw.sendOnEnter", true),
   reducedMotion: detectBool("bytw.reducedMotion", false),
@@ -321,6 +324,15 @@ export const useStore = create<Store>()((set, get) => ({
     });
   },
 
+  loadModelCaps: async (model) => {
+    if (!model || get().modelCaps[model]) return;
+    try {
+      const caps = await invoke<ModelCaps>("model_caps", { model });
+      set((st) => ({ modelCaps: { ...st.modelCaps, [model]: caps } }));
+    } catch {
+      /* caps unknown — UI defaults to showing the picker */
+    }
+  },
   setThinkLevel: (level) => {
     try {
       localStorage.setItem("bytw.think", level);
@@ -391,6 +403,15 @@ export const useStore = create<Store>()((set, get) => ({
       await get().refreshSessions();
       const sessions = get().sessions;
       if (sessions.length > 0) await get().selectSession(sessions[0].id);
+      // Open a fresh chat on every launch (like modern chat apps) — and keep
+      // the sidebar tidy by dropping yesterday's empty leftovers.
+      const today = new Date().toISOString().slice(0, 10);
+      for (const old of sessions) {
+        if (old.message_count === 0 && !old.hidden && old.updated_at.slice(0, 10) !== today) {
+          await invoke("delete_session", { id: old.id }).catch(() => undefined);
+        }
+      }
+      await get().newSession();
     } catch (e) {
       showError(String(e));
     }
@@ -970,30 +991,50 @@ export function useT(): T {
 }
 
 // ===== Think levels =====
-export type ThinkLevel = "auto" | "off" | "low" | "medium" | "high" | "max" | "ultra";
+export type ThinkLevel = "default" | "none" | "low" | "medium" | "high" | "extra" | "max";
 
-export const THINK_BUDGET: Record<Exclude<ThinkLevel, "auto">, number> = {
-  off: 0,
+export const THINK_BUDGET: Record<Exclude<ThinkLevel, "default">, number> = {
+  none: 0,
   low: 4096,
   medium: 8192,
   high: 16384,
-  max: 32768,
-  ultra: 63999,
+  extra: 32768,
+  max: 63999,
+};
+
+/** Legacy ids from earlier builds map onto the current scale. */
+const THINK_ALIASES: Record<string, ThinkLevel> = {
+  auto: "default",
+  off: "none",
+  ultra: "max",
+};
+
+/** Reasoning-effort labels — English in every locale (level identifiers,
+ * like Build/Plan/Review). */
+export const THINK_LABELS: Record<ThinkLevel, string> = {
+  default: "Default",
+  none: "None",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  extra: "Extra high",
+  max: "Max",
 };
 
 export function nextThinkLevel(level: ThinkLevel): ThinkLevel {
-  const order: ThinkLevel[] = ["auto", "off", "low", "medium", "high", "max", "ultra"];
+  const order: ThinkLevel[] = ["default", "none", "low", "medium", "high", "extra", "max"];
   return order[(order.indexOf(level) + 1) % order.length];
 }
 
 function detectThinkLevel(): ThinkLevel {
   try {
     const v = localStorage.getItem("bytw.think");
-    if (v && ["auto", "off", "low", "medium", "high", "max", "ultra"].includes(v)) {
-      return v as ThinkLevel;
+    const id = v && (THINK_ALIASES[v] ?? v);
+    if (id && ["default", "none", "low", "medium", "high", "extra", "max"].includes(id)) {
+      return id as ThinkLevel;
     }
   } catch {
     /* ignore */
   }
-  return "auto";
+  return "default";
 }

@@ -136,6 +136,7 @@ pub fn run() {
             commands::eval_run,
             commands::eval_compare,
             commands::read_audit_log,
+            commands::model_caps,
             updater::check_update,
             updater::download_and_install_update,
         ])

@@ -5139,3 +5139,82 @@ button:disabled {
   border-radius: 6px;
   padding: 1px 6px;
 }
+
+/* ---- Settings refresh (modern cards, softer chrome) ------------------- */
+.settings-modal {
+  max-width: 940px;
+  height: 680px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 32%);
+}
+.settings-nav {
+  width: 188px;
+  gap: 2px;
+  padding-right: 14px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.settings-nav-btn {
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 13px;
+  color: var(--ink-2);
+  gap: 10px;
+}
+.settings-nav-btn:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.settings-nav-btn.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.settings-scroll {
+  gap: 14px;
+  padding: 2px 10px 12px 2px;
+}
+.section-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  margin-top: 10px;
+  color: var(--ink-3);
+}
+.preset-chip {
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  background: var(--bg-elevated);
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+.preset-chip.more {
+  color: var(--accent);
+  border-style: dashed;
+}
+.preset-chip.more:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.provider-card {
+  border-radius: 12px;
+  padding: 14px;
+  gap: 10px;
+  background: color-mix(in srgb, var(--bg-elevated) 82%, transparent);
+  transition: border-color 0.15s ease;
+}
+.provider-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.provider-card input:not([type="checkbox"]),
+.provider-card select {
+  border-radius: 9px;
+}
+.field > input.full,
+.field > select.full {
+  border-radius: 10px;
+}
+.check-row {
+  padding: 7px 0;
+}
+.toggle-switch {
+  border-radius: 999px;
+}

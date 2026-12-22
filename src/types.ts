@@ -99,6 +99,16 @@ export type ProviderKind =
   | "ollama"
   | "lmstudio";
 
+/** Mirror of capabilities.rs ModelCaps (snake_case serde). */
+export interface ModelCaps {
+  tools: boolean;
+  parallel_tools: boolean;
+  vision: boolean;
+  reasoning: boolean;
+  context_window: number;
+  max_output: number;
+}
+
 /** Declared model capabilities (default: all true) for custom/local endpoints. */
 export interface ProviderCapabilities {
   tools: boolean;
