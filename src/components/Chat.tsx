@@ -539,42 +539,10 @@ export function Chat() {
     return pending.some((b) => !answered.has((b as { id: string }).id));
   }, [data, busy]);
 
-  if (!activeId || !data) {
-    return (
-      <div className="welcome">
-        <div className="welcome-badge">
-          <Mark className="welcome-logo" />
-        </div>
-        <h1>BytwCode</h1>
-        <p className="tagline">{t.tagline}</p>
-        <p className="welcome-pick">{t.pickFolderFirst}</p>
-        <ol className="welcome-steps">
-          <li>
-            {settings && settings.providers.length > 0 ? (
-              <span className="step-done">
-                <Icon name="check" size={14} /> {t.step1done}
-              </span>
-            ) : (
-              <>
-                {t.step1}{" "}
-                <button type="button" className="link" onClick={openSettings}>
-                  {t.settings}
-                </button>
-              </>
-            )}
-          </li>
-          <li>{t.step2}</li>
-          <li>{t.step3}</li>
-        </ol>
-        <button type="button" className="primary welcome-cta" onClick={() => void newSession()}>
-          <Icon name="plus" size={15} />
-          <span>{t.newChat}</span>
-        </button>
-      </div>
-    );
-  }
-
-  const visible = data.session.messages.filter(
+  // NOTE: every hook in Chat must run BEFORE these early returns — a hook
+  // after one of them throws "Rendered more hooks than during the previous
+  // render" (#310) the moment a session becomes active.
+  const visible = (data?.session.messages ?? []).filter(
     (m) =>
       !(
         m.role === "user" &&
@@ -611,6 +579,41 @@ export function Chat() {
       ?.scrollIntoView({ block: "center", behavior: "smooth" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [safeIdx, q, matchIds.length]);
+
+  if (!activeId || !data) {
+    return (
+      <div className="welcome">
+        <div className="welcome-badge">
+          <Mark className="welcome-logo" />
+        </div>
+        <h1>BytwCode</h1>
+        <p className="tagline">{t.tagline}</p>
+        <p className="welcome-pick">{t.pickFolderFirst}</p>
+        <ol className="welcome-steps">
+          <li>
+            {settings && settings.providers.length > 0 ? (
+              <span className="step-done">
+                <Icon name="check" size={14} /> {t.step1done}
+              </span>
+            ) : (
+              <>
+                {t.step1}{" "}
+                <button type="button" className="link" onClick={openSettings}>
+                  {t.settings}
+                </button>
+              </>
+            )}
+          </li>
+          <li>{t.step2}</li>
+          <li>{t.step3}</li>
+        </ol>
+        <button type="button" className="primary welcome-cta" onClick={() => void newSession()}>
+          <Icon name="plus" size={15} />
+          <span>{t.newChat}</span>
+        </button>
+      </div>
+    );
+  }
 
   if (visible.length === 0 && !data.stream) {
     return (
