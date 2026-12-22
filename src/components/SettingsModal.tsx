@@ -126,6 +126,28 @@ function formatModelsInput(models: string[]): string {
   return (Array.isArray(models) ? models : []).join(", ");
 }
 
+const TAB_DESCRIPTIONS: Record<string, { vi: string; en: string }> = {
+  general: { vi: "Ngôn ngữ, hành vi agent và tuỳ chọn vận hành hàng ngày.", en: "Language, agent behavior and daily operation options." },
+  appearance: { vi: "Chủ đề sáng/tối, cỡ chữ và mật độ hiển thị.", en: "Light/dark theme, font size and display density." },
+  shortcuts: { vi: "Tổ hợp phím cho mọi thao tác thường dùng.", en: "Key combinations for everyday actions." },
+  providers: { vi: "Kết nối nhà cung cấp AI — khoá API, danh sách model.", en: "Connect AI providers — API keys and model lists." },
+  generation: { vi: "Giới hạn token, ngân sách suy luận và chi phí mỗi lượt.", en: "Token limits, reasoning budget and per-turn cost." },
+  mcp: { vi: "Gắn plugin/MCP server để mở rộng công cụ cho agent.", en: "Attach MCP servers to extend agent tooling." },
+  skills: { vi: "Kỹ năng và slash command tuỳ chỉnh theo dự án.", en: "Project skills and custom slash commands." },
+  scheduled: { vi: "Tác vụ chạy định kỳ hoặc theo webhook.", en: "Recurring or webhook-triggered tasks." },
+  source: { vi: "Quy ước git cho phiên làm việc này.", en: "Git conventions for this workspace." },
+  snapshots: { vi: "Ảnh chụp tự động trước mỗi lần sửa file — dùng để hoàn tác.", en: "Auto snapshots before edits — used for undo." },
+  storage: { vi: "Dung lượng session, cache và artifact.", en: "Session, cache and artifact storage." },
+  connections: { vi: "Nhiều thư mục dự án trong cùng một cửa sổ.", en: "Multiple project folders in one window." },
+  security: { vi: "Phạm vi truy cập, allowlist/blocklist lệnh shell.", en: "Workspace scope, shell allow/blocklists." },
+  archive: { vi: "Session đã ẩn khỏi danh sách chính.", en: "Sessions hidden from the main list." },
+  audit: { vi: "Nhật ký mọi quyết định cấp quyền của bạn.", en: "Log of every permission decision you made." },
+  eval: { vi: "So sánh model trên bộ kịch bản cố định.", en: "Compare models on the fixed scenario pack." },
+  router: { vi: "Tự chọn model theo loại yêu cầu.", en: "Auto-pick models by request type." },
+  diagnostics: { vi: "Log hệ thống để chẩn đoán sự cố.", en: "System logs for troubleshooting." },
+  updates: { vi: "Kiểm tra và cài bản cập nhật mới.", en: "Check for and install updates." },
+};
+
 export function SettingsModal() {
   const t = useT();
   const settings = useStore((s) => s.settings);
@@ -457,7 +479,7 @@ export function SettingsModal() {
 
   const errCount = diagLogs.filter((d) => d.level === "error").length;
   const tabs: { id: SettingsTab; label: string; icon: IconName; badge?: number }[] = [
-    { id: "general", label: lang === "vi" ? "General" : "General", icon: "sliders" },
+    { id: "general", label: lang === "vi" ? "Chung" : "General", icon: "sliders" },
     { id: "appearance", label: lang === "vi" ? "Giao diện" : "Appearance", icon: "palette" },
     { id: "shortcuts", label: lang === "vi" ? "Phím tắt" : "Keybindings", icon: "keyboard" },
     { id: "snapshots", label: lang === "vi" ? "Snapshot" : "Snapshots", icon: "camera" },
@@ -481,7 +503,10 @@ export function SettingsModal() {
   const visibleTabs = navQuery.trim()
     ? tabs.filter((item) => item.label.toLowerCase().includes(navQuery.trim().toLowerCase()))
     : tabs;
-  const ADVANCED = new Set(["router", "eval", "audit", "diagnostics", "archive", "connections"]);
+  const ADVANCED = new Set([
+    "generation", "snapshots", "storage", "connections", "security", "archive",
+    "router", "eval", "audit", "diagnostics",
+  ]);
   const generalTabs = visibleTabs.filter((item) => !ADVANCED.has(item.id));
   const advancedTabs = visibleTabs.filter((item) => ADVANCED.has(item.id));
 
@@ -491,6 +516,7 @@ export function SettingsModal() {
         <div className="modal-head">
           <div className="modal-title">
             <Icon name="gear" size={17} /> {t.settings}
+            <span className="settings-sub">{TAB_DESCRIPTIONS[tab]?.[lang] ?? ""}</span>
           </div>
           <button type="button" className="icon-btn" onClick={closeSettings} aria-label={t.close}>
             <Icon name="close" size={16} />

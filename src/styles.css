@@ -5605,3 +5605,61 @@ button:disabled {
 .session-group-label {
   font-weight: 650;
 }
+
+/* ---- Settings: office-doc readability + Windows 11 toggles ------------- */
+.settings-modal {
+  max-width: 980px;
+  height: 700px;
+}
+.settings-sub {
+  margin-left: 12px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings-scroll > * {
+  max-width: 660px;
+}
+.settings-scroll > .section-label:first-child {
+  margin-top: 0;
+}
+.settings-scroll .provider-card,
+.settings-scroll .field,
+.settings-scroll .check-row,
+.settings-scroll .setting-row-between {
+  max-width: 660px;
+}
+.settings-nav-group-label {
+  margin-top: 4px;
+}
+
+/* Windows 11 style toggle: 40×20 pill, soft glide */
+.toggle-switch {
+  width: 40px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  position: relative;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.toggle-switch::after {
+  width: 12px;
+  height: 12px;
+  top: 3px;
+  left: 3px;
+  background: var(--ink-2);
+  border-radius: 99px;
+  transition: left 0.16s cubic-bezier(0.2, 0.7, 0.3, 1), background 0.16s ease;
+}
+.toggle-switch.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.toggle-switch.on::after {
+  left: 23px;
+  background: #fff;
+}
