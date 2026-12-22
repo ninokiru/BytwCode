@@ -23,7 +23,6 @@ export function TopBar({
 }) {
   const t = useT();
   const data = useStore((s) => (s.activeId ? s.data[s.activeId] : undefined));
-  const settings = useStore((s) => s.settings);
   const changeCwd = useStore((s) => s.changeCwd);
   const addProject = useStore((s) => s.addProject);
   const removeProject = useStore((s) => s.removeProject);
@@ -480,11 +479,6 @@ export function TopBar({
           <Icon name="search" size={15} />
         </button>
 
-        {(!settings || settings.providers.length === 0) && (
-          <button type="button" className="icon-btn" onClick={openSettings} title={t.settings}>
-            <Icon name="gear" size={15} />
-          </button>
-        )}
       </div>
     </header>
   );
