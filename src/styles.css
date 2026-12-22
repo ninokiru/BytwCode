@@ -5475,3 +5475,112 @@ button:disabled {
   border: none;
   border-radius: 10px 10px 3px 10px;
 }
+
+/* ---- DeepSeek-style layout, neutral palette (white & black only) ------- */
+
+/* 1. User messages: right-aligned bubble; assistant: plain document flow */
+.msg.user {
+  justify-content: flex-end;
+}
+.msg.user .user-bubble {
+  max-width: 78%;
+  border-radius: 14px;
+  background: var(--bg-user);
+  border: none;
+  padding: 10px 14px;
+  font-size: 14.5px;
+}
+.msg.user .msg-restore-btn {
+  order: 2;
+  margin-left: 6px;
+}
+.msg.assistant .msg-assistant-body {
+  padding-left: 0;
+  max-width: 100%;
+}
+.assistant-head {
+  padding-left: 0;
+}
+
+/* 2. Composer: floating card, round ink send button */
+.composer-box {
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: 0 2px 12px rgba(9, 9, 11, 0.06);
+  padding: 10px 12px 8px;
+}
+.composer-box:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: 0 4px 18px rgba(9, 9, 11, 0.09);
+}
+.composer-box textarea {
+  border: none;
+  background: transparent;
+  font-size: 14.5px;
+  line-height: 1.55;
+  padding: 2px 4px 6px;
+}
+.composer-box textarea:focus {
+  outline: none;
+  box-shadow: none;
+}
+.composer-foot {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 2px;
+}
+.send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 99px;
+  background: var(--ink);
+  color: #fff;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+.send-btn:hover:not(:disabled) {
+  opacity: 0.85;
+}
+.send-btn:disabled {
+  opacity: 0.35;
+}
+
+/* 3. New chat: solid ink button — the one loud element in the sidebar */
+.new-chat {
+  background: var(--ink);
+  border: none;
+  color: #fff;
+  font-weight: 600;
+  box-shadow: none;
+}
+.new-chat:hover {
+  opacity: 0.88;
+}
+.new-chat .kbd-hint {
+  color: rgba(255, 255, 255, 0.55);
+  border-color: rgba(255, 255, 255, 0.25);
+  background: transparent;
+}
+
+/* 4. Sidebar items: rounded neutral, active = gray fill (no accent tint) */
+.session-item {
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.session-item.active {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.session-item:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+/* 5. Topbar merges with content — single hairline divider */
+.topbar {
+  background: var(--bg);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
