@@ -415,6 +415,40 @@ export function TopBar({
       </div>
 
       <div className="topbar-right">
+        <div className="agent-seg" role="group" aria-label={t.agentMode}>
+          {agentModes.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={`agent-seg-btn${selectedAgent === m.id ? " active" : ""}`}
+              title={m.desc}
+              disabled={busy}
+              onClick={() => setSelectedAgent(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <ModelPicker
+          providers={settings?.providers ?? []}
+          value={value}
+          onChange={(provider, model) => setSelectedModel({ provider, model })}
+        />
+
+        {busy && (
+          <>
+            <span className={`status ${data?.status}`}>
+              <span className="status-dot" />
+              {data?.status === "waiting_permission" ? t.waitingApproval : t.running}
+            </span>
+            <button type="button" className="stop-btn" onClick={() => void stop()}>
+              <Icon name="stop" size={12} />
+              <span>{t.stop}</span>
+            </button>
+          </>
+        )}
+
         {usage && (usage.prompt_tokens > 0 || usage.completion_tokens > 0) && (() => {
           const ctxLimit = settings?.context_limit || 128000;
           // Estimate current context window from actual messages (not cumulative session prompt_tokens).
@@ -446,40 +480,6 @@ export function TopBar({
             </button>
           );
         })()}
-
-        {busy && (
-          <>
-            <span className={`status ${data?.status}`}>
-              <span className="status-dot" />
-              {data?.status === "waiting_permission" ? t.waitingApproval : t.running}
-            </span>
-            <button type="button" className="stop-btn" onClick={() => void stop()}>
-              <Icon name="stop" size={12} />
-              <span>{t.stop}</span>
-            </button>
-          </>
-        )}
-
-        <div className="agent-seg" role="group" aria-label={t.agentMode}>
-          {agentModes.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              className={`agent-seg-btn${selectedAgent === m.id ? " active" : ""}`}
-              title={m.desc}
-              disabled={busy}
-              onClick={() => setSelectedAgent(m.id)}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-
-        <ModelPicker
-          providers={settings?.providers ?? []}
-          value={value}
-          onChange={(provider, model) => setSelectedModel({ provider, model })}
-        />
 
         {sid && onToggleTerminal && (
           <button
@@ -515,12 +515,11 @@ export function TopBar({
 
         <button
           type="button"
-          className="cmd-trigger"
+          className="icon-btn"
           title={`${t.commandPalette} (Ctrl+K)`}
           onClick={onOpenPalette}
         >
-          <Icon name="search" size={13} />
-          <kbd className="kbd-hint">Ctrl+K</kbd>
+          <Icon name="search" size={15} />
         </button>
 
         {(!settings || settings.providers.length === 0) && (

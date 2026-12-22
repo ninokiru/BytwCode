@@ -5243,3 +5243,106 @@ button:disabled {
   border-radius: 8px;
   padding: 7px 9px;
 }
+
+/* ---- TopBar refresh: flat ghost chrome (Cursor/DeepSeek-like) ---------- */
+.topbar {
+  height: 46px;
+  padding: 0 10px;
+  gap: 10px;
+}
+.topbar-left,
+.topbar-right {
+  gap: 4px;
+}
+.topbar .icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: transparent;
+  border: none;
+  color: var(--ink-2);
+}
+.topbar .icon-btn:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
+}
+.topbar .icon-btn.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.cwd-pill {
+  border: none;
+  background: transparent;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cwd-pill:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.cwd-pill .icon {
+  color: var(--accent);
+}
+.project-chip {
+  border: none;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border-radius: 8px;
+}
+.agent-seg {
+  border: none;
+  background: transparent;
+  padding: 0;
+  gap: 2px;
+  margin: 0 2px;
+}
+.agent-seg-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-weight: 550;
+}
+.agent-seg-btn.active {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow: none;
+}
+.model-picker-btn {
+  border: none;
+  background: transparent;
+  height: 30px;
+  border-radius: 8px;
+  padding: 0 9px;
+}
+.model-picker-btn:hover,
+.model-picker-btn.open {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.usage-chip {
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  padding: 5px 9px;
+  height: 30px;
+}
+.usage-chip:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.grants-btn .grant-count {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+.cmd-trigger {
+  border: none;
+  background: transparent;
+}
+.stop-btn {
+  height: 30px;
+  border-radius: 8px;
+}
