@@ -115,7 +115,11 @@ impl SseBuffer {
     }
 
     pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
-        self.buf.push_str(&String::from_utf8_lossy(chunk));
+        // Normalize CRLF → LF first: SSE servers legally use "\r\n\r\n" as the
+        // event delimiter, which does NOT contain a "\n\n" substring — without
+        // normalization the buffer never emits and the stream looks dead.
+        let chunk_str = String::from_utf8_lossy(chunk).replace("\r\n", "\n");
+        self.buf.push_str(&chunk_str);
         let mut out = Vec::new();
         while let Some(pos) = self.buf.find("\n\n") {
             let event: String = self.buf.drain(..pos + 2).collect();
@@ -133,6 +137,17 @@ impl SseBuffer {
 pub fn http_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| format!("http client: {e}"))
+}
+
+/// Non-streaming requests must always carry an overall timeout so a silent
+/// server can never hang the caller (connect_timeout alone only bounds the
+/// TCP handshake). Streaming callers manage their own per-chunk timeouts.
+pub fn http_client_with_timeout(secs: u64) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .timeout(std::time::Duration::from_secs(secs))
         .build()
         .map_err(|e| format!("http client: {e}"))
 }

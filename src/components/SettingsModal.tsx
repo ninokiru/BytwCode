@@ -262,7 +262,18 @@ export function SettingsModal() {
       ollama: [],
       lmstudio: [],
     };
-    const names = [...new Set(settings.providers.flatMap((p) => ENV[p.kind] ?? []))];
+    const names = [
+      ...new Set(
+        settings.providers.flatMap((p) => {
+          const base = ENV[p.kind] ?? [];
+          // NVIDIA Build rides the openai kind — detect its own env var.
+          if (/nvidia/i.test(p.name) && !base.includes("NVIDIA_API_KEY")) {
+            return [...base, "NVIDIA_API_KEY"];
+          }
+          return base;
+        }),
+      ),
+    ];
     if (names.length === 0) return;
     invoke<boolean[]>("check_env_credentials", { names })
       .then((res) => {
@@ -468,7 +479,11 @@ export function SettingsModal() {
           base_url: p.base_url,
           api_key: p.api_key,
           models: p.models,
-          capabilities: { tools: true, vision: true, reasoning: true },
+          capabilities: {
+            tools: p.capabilities?.tools ?? true,
+            vision: p.capabilities?.vision ?? false,
+            reasoning: p.capabilities?.reasoning ?? true,
+          },
         },
       ],
     }));

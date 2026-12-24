@@ -643,33 +643,74 @@ pub async fn test_provider(app: AppHandle, name: String) -> Result<String, Strin
     } else {
         format!("{base}/chat/completions")
     };
+    // Providers differ on which token-limit field they accept — mirror the
+    // streaming path's heuristic (reasoning families want
+    // `max_completion_tokens`, `max_tokens_field` overrides for proxies).
+    let token_key = if cfg.kind.is_anthropic() {
+        "max_tokens"
+    } else {
+        match cfg.max_tokens_field.trim() {
+            "max_tokens" => "max_tokens",
+            "max_completion_tokens" => "max_completion_tokens",
+            _ => {
+                let lower = model.to_ascii_lowercase();
+                if lower.starts_with("o1")
+                    || lower.starts_with("o3")
+                    || lower.starts_with("o4")
+                    || lower.starts_with("gpt-5")
+                {
+                    "max_completion_tokens"
+                } else {
+                    "max_tokens"
+                }
+            }
+        }
+    };
     let body = json!({
         "model": model,
-        "max_tokens": 1,
+        token_key: 1,
         "messages": [{ "role": "user", "content": "ping" }],
     });
 
-    let client = crate::providers::http_client()?;
+    let client = crate::providers::http_client_with_timeout(30)?;
     let start = std::time::Instant::now();
+    let api_key = cfg.api_key.trim();
     let mut req = client
         .post(&url)
         .header("content-type", "application/json")
         .json(&body);
     if cfg.kind.is_anthropic() {
         req = req
-            .header("x-api-key", &cfg.api_key)
+            .header("x-api-key", api_key)
             .header("anthropic-version", "2023-06-01");
-    } else if !cfg.api_key.is_empty() {
-        req = req.header("Authorization", format!("Bearer {}", cfg.api_key));
+    } else if !api_key.is_empty() {
+        req = req.header("Authorization", format!("Bearer {api_key}"));
     }
-    let resp = req.send().await.map_err(|e| format!("request failed: {e}"))?;
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("request failed: {e}"))?;
     let ms = start.elapsed().as_millis();
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
+        // Surface status + the server's own message (trimmed) so provider
+        // misconfigurations are diagnosable from the toast alone.
+        let reason = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|v| {
+                v.get("error")
+                    .and_then(|e| e.get("message"))
+                    .and_then(|m| m.as_str())
+                    .map(String::from)
+                    .or_else(|| {
+                        v.get("detail").and_then(|d| d.as_str()).map(String::from)
+                    })
+            })
+            .unwrap_or_else(|| crate::tools::truncate_chars(text.trim(), 300));
         return Err(format!(
             "HTTP {status} in {ms}ms: {}",
-            crate::tools::truncate_chars(text.trim(), 300)
+            crate::tools::truncate_chars(&reason, 300)
         ));
     }
     Ok(format!("OK · {ms}ms · {model}"))
@@ -690,7 +731,14 @@ pub async fn fetch_models(
             "claude-haiku-4-5".to_string(),
         ]);
     }
-    let base = base_url.trim().trim_end_matches('/');
+    // Normalize: some users paste a full chat endpoint — strip the
+    // /chat/completions suffix (and any trailing slash) before joining /models.
+    let base = base_url
+        .trim()
+        .trim_end_matches('/')
+        .trim_end_matches("/chat/completions")
+        .trim_end_matches('/')
+        .to_string();
     if base.is_empty() {
         return Err("Base URL is empty.".to_string());
     }

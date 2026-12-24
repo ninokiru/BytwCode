@@ -14,9 +14,13 @@ fn supports_reasoning_replay(cfg: &ProviderConfig, model: &str) -> bool {
     m.contains("kimi")
         || m.contains("deepseek")
         || m.contains("glm")
+        || m.contains("nemotron")
+        || m.contains("nv-r1")
         || u.contains("moonshot")
         || u.contains("deepseek")
         || u.contains("bigmodel")
+        || u.contains("integrate.api.nvidia.com")
+        || u.contains("nvidia")
 }
 
 fn message_to_json(m: &Message, replay_reasoning: bool) -> Vec<Value> {
@@ -154,7 +158,12 @@ pub async fn stream(
         format!("{base}/chat/completions")
     };
 
-    let mut msgs: Vec<Value> = vec![json!({ "role": "system", "content": system })];
+    // Some strict OpenAI-compatible servers (NVIDIA Build, older proxies)
+    // reject empty system messages — only send one when there is content.
+    let mut msgs: Vec<Value> = Vec::new();
+    if !system.trim().is_empty() {
+        msgs.push(json!({ "role": "system", "content": system }));
+    }
     let replay_reasoning = supports_reasoning_replay(cfg, model);
     for m in messages {
         msgs.extend(message_to_json(m, replay_reasoning));
@@ -209,19 +218,34 @@ pub async fn stream(
     let client = http_client()?;
     let mut attempt = 0u32;
     let resp = loop {
+        let api_key = cfg.api_key.trim();
         let mut req = client
             .post(&url)
             .header("content-type", "application/json")
             .json(&body);
-        if !cfg.api_key.is_empty() {
-            req = req.header("Authorization", format!("Bearer {}", cfg.api_key));
+        if !api_key.is_empty() {
+            req = req.header("Authorization", format!("Bearer {api_key}"));
         }
         match req.send().await {
             Ok(r) if r.status().is_success() => break r,
             Ok(r) => {
                 let status = r.status();
                 let text = r.text().await.unwrap_or_default();
+                // NVIDIA Build and strict proxies reject `stream_options` with
+                // a 400 naming the field — strip it once and retry untouched
+                // (this is not a transient error, so it does not consume the
+                // retry budget).
+                if status.as_u16() == 400
+                    && text.contains("stream_options")
+                    && body.get("stream_options").is_some()
+                {
+                    if let Some(obj) = body.as_object_mut() {
+                        obj.remove("stream_options");
+                    }
+                    continue;
+                }
                 // Transient rate-limit / server errors: retry twice with backoff.
+                // Permanent client errors (400/401/403/404…) fail immediately.
                 if (status.as_u16() == 429 || status.is_server_error()) && attempt < 2 {
                     attempt += 1;
                     tokio::time::sleep(Duration::from_millis(400 * 2u64.pow(attempt - 1))).await;
@@ -233,7 +257,11 @@ pub async fn stream(
                 ));
             }
             Err(e) => {
-                if attempt < 2 {
+                // Only transient transport problems retry — a bad URL or
+                // builder error is permanent.
+                let transient =
+                    e.is_timeout() || e.is_connect() || e.is_request() || e.is_body();
+                if transient && attempt < 2 {
                     attempt += 1;
                     tokio::time::sleep(Duration::from_millis(400 * 2u64.pow(attempt - 1))).await;
                     continue;
@@ -257,7 +285,16 @@ pub async fn stream(
                 Ok(None) | Err(_) => break,
             }
         } else {
-            stream.next().await
+            // 60s inter-chunk watchdog: a server that goes silent mid-stream
+            // must never hang the whole turn — surface a timeout instead.
+            match tokio::time::timeout(Duration::from_secs(60), stream.next()).await {
+                Ok(next) => next,
+                Err(_) => {
+                    return Err(
+                        "stream stalled: no data from the provider for 60s".to_string(),
+                    );
+                }
+            }
         };
         let Some(chunk) = next_chunk else { break };
         let chunk = chunk.map_err(|e| format!("stream error: {e}"))?;

@@ -1,4 +1,4 @@
-import type { ProviderKind } from "./types";
+import type { ProviderCapabilities, ProviderKind } from "./types";
 
 export interface QuickPreset {
   label: string;
@@ -7,6 +7,9 @@ export interface QuickPreset {
   base_url: string;
   api_key: string;
   models: string[];
+  /** Provider-level capability defaults — the UI must NOT hardcode
+   * { tools: true, vision: true, reasoning: true } when adding a preset. */
+  capabilities?: Partial<ProviderCapabilities>;
 }
 
 /**
@@ -82,7 +85,14 @@ export const PROVIDER_PRESETS: QuickPreset[] = [
   { label: "AI71", name: "AI71", kind: "openai", base_url: "https://api.ai71.ai/v1", api_key: "", models: ["tiiuae/falcon-3-110b"] },
   { label: "Scaleway", name: "Scaleway Generative APIs", kind: "openai", base_url: "https://api.scaleway.ai/v1", api_key: "", models: ["qwen3-coder-480b-a35b-instruct", "llama-3.3-70b-instruct"] },
   { label: "OVHcloud", name: "OVHcloud AI Endpoints", kind: "openai", base_url: "https://oai.endpoints.kepler.ai.services.ovhcloud.com/v1", api_key: "", models: ["Qwen2.5-Coder-32B-Instruct"] },
-  { label: "NVIDIA Build", name: "NVIDIA Build", kind: "openai", base_url: "https://integrate.api.nvidia.com/v1", api_key: "", models: ["nvidia/llama-3.3-nemotron-super-49b-v1.5", "deepseek-ai/deepseek-r1", "qwen/qwen3-coder-480b-a35b-instruct"] },
+  {
+    label: "NVIDIA Build", name: "NVIDIA Build", kind: "openai",
+    base_url: "https://integrate.api.nvidia.com/v1", api_key: "",
+    models: ["nvidia/llama-3.3-nemotron-super-49b-v1.5", "deepseek-ai/deepseek-r1", "qwen/qwen3-coder-480b-a35b-instruct", "meta/llama-3.3-70b-instruct"],
+    // NVIDIA Build rejects vision on most text models and only NIM reasoning
+    // builds replay reasoning_content — default conservatively.
+    capabilities: { tools: true, vision: false, reasoning: true },
+  },
   { label: "Baidu Qianfan", name: "Baidu Qianfan", kind: "openai", base_url: "https://qianfan.baidubce.com/v2", api_key: "", models: ["ernie-4.5-turbo-128k", "ernie-speed-128k"] },
   { label: "Doubao (Volcengine)", name: "Doubao (Volcengine Ark)", kind: "openai", base_url: "https://ark.cn-beijing.volces.com/api/v3", api_key: "", models: ["doubao-seed-1-6-250615", "doubao-1-5-pro-32k-250115"] },
   { label: "Tencent Hunyuan", name: "Tencent Hunyuan", kind: "openai", base_url: "https://api.hunyuan.cloud.tencent.com/v1", api_key: "", models: ["hunyuan-turbos-latest", "hunyuan-t1-latest"] },
