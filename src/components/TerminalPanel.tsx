@@ -144,7 +144,7 @@ export function TerminalPanel({
         </span>
         <button
           type="button"
-          className="icon-btn small"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-zinc-100"
           title={t.close}
           onClick={onClose}
         >

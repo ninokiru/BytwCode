@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { cn } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useT } from "../store";
@@ -22,16 +23,16 @@ function CodeBlock({ children, className }: { children?: React.ReactNode; classN
   };
 
   return (
-    <div className="codeblock">
-      <div className="codeblock-head">
-        <span className="codeblock-lang">{lang}</span>
-        <button type="button" className="copy-btn" onClick={copy}>
+    <div className="my-2 overflow-hidden rounded-lg border border-white/10 bg-[#0e1014]">
+      <div className="flex items-center justify-between border-b border-white/10 px-3 py-1">
+        <span className="text-[10.5px] uppercase tracking-wider text-zinc-500">{lang}</span>
+        <button type="button" className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200" onClick={copy}>
           <Icon name={copied ? "check" : "copy"} size={12} />
           <span>{copied ? t.copied : t.copy}</span>
         </button>
       </div>
       <pre>
-        <code className={className}>{children}</code>
+        <code className={cn(className, "font-mono")}>{children}</code>
       </pre>
     </div>
   );
@@ -54,7 +55,9 @@ function extractText(node: React.ReactNode): string {
 
 export function Markdown({ text }: { text: string }) {
   return (
-    <div className="md">
+    <div
+      className="md text-[14.5px] leading-[1.7] text-foreground [&_p]:mb-2.5 [&_ul]:mb-2.5 [&_ol]:mb-2.5 [&_li]:ml-4 [&_strong]:font-semibold [&_a]:underline [&_h1]:mb-2 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:text-base [&_h2]:font-bold [&_h3]:mb-1.5 [&_h3]:font-semibold [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-border [&_th]:px-2 [&_th]:py-1 [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1"
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{

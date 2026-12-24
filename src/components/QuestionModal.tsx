@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { useStore, useT } from "../store";
-import type { QuestionRequest } from "../types";
+import { useStore, useT } from "@/store";
+import type { QuestionRequest } from "@/types";
 import { Icon } from "./Icon";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 /** The agent paused mid-run to ask the human a question (ask_user tool). */
 export function QuestionModal() {
@@ -19,37 +21,35 @@ export function QuestionModal() {
   };
 
   return (
-    <div className="overlay">
-      <div className="modal perm-modal">
-        <div className="modal-title">
-          <Icon name="users" size={16} /> {t.questionTitle}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+      <div className="w-[480px] max-w-[95vw] rounded-xl border border-border bg-card p-4 shadow-2xl">
+        <div className="flex items-center gap-2">
+          <Icon name="users" size={16} className="text-foreground" />
+          <span className="text-sm font-semibold text-foreground">{t.questionTitle}</span>
         </div>
-        <p className="perm-summary">{req.question}</p>
+        <p className="mt-2 text-[13.5px] leading-relaxed text-foreground">{req.question}</p>
         {req.choices.length > 0 && (
-          <div className="question-choices">
+          <div className="mt-3 flex flex-wrap gap-2">
             {req.choices.map((c) => (
-              <button key={c} type="button" className="secondary" onClick={() => answer(c)}>
+              <Button key={c} variant="outline" size="sm" onClick={() => answer(c)}>
                 {c}
-              </button>
+              </Button>
             ))}
           </div>
         )}
-        <div className="composer-mini">
-          <input
+        <div className="mt-3 flex gap-2">
+          <Input
             autoFocus
             placeholder={t.questionPlaceholder}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                answer(draft);
-              }
+              if (e.key === "Enter") answer(draft);
             }}
           />
-          <button className="primary" disabled={!draft.trim()} onClick={() => answer(draft)}>
+          <Button onClick={() => answer(draft)} disabled={!draft.trim()}>
             {t.send}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

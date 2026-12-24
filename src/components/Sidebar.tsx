@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore, useT } from "../store";
+import { useStore, useT } from "@/store";
 import { Icon } from "./Icon";
 import { Mark } from "./Mark";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { cn } from "@/lib/utils";
 
 export function Sidebar() {
   const t = useT();
@@ -28,10 +30,19 @@ export function Sidebar() {
   const [editTitle, setEditTitle] = useState("");
   const [search, setSearch] = useState("");
   const [onlyStarred, setOnlyStarred] = useState(false);
-  const editInputRef = useRef<HTMLInputElement>(null);
+  const editInputRef = useRef<HTMLTextAreaElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const sessionData = useStore((s) => s.data);
   const starredSet = useMemo(() => new Set(starredIds), [starredIds]);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(null);
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, []);
 
   const grouped = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -70,38 +81,13 @@ export function Sidebar() {
         groups[4].items.push(s);
       }
     }
-
-    const visible = groups.filter((g) => g.items.length > 0);
-    const hiddenItems = list.filter((s) => s.hidden);
-    if (hiddenItems.length > 0) {
-      visible.push({
-        key: "hidden",
-        label: lang === "vi" ? "Đã ẩn" : "Hidden",
-        items: hiddenItems,
-      });
-    }
-    return visible;
+    return groups.filter((g) => g.items.length > 0);
   }, [sessions, search, onlyStarred, starredSet, lang]);
 
-  // Close the context menu on any click or Escape.
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(null);
-    };
-    window.addEventListener("click", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("click", close);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [menu]);
-
-  const startRename = (id: string, current: string) => {
+  const startRename = (id: string, title: string) => {
     setEditingId(id);
-    setEditTitle(current);
-    requestAnimationFrame(() => editInputRef.current?.select());
+    setEditTitle(title);
+    requestAnimationFrame(() => editInputRef.current?.focus());
   };
 
   const commitRename = () => {
@@ -112,46 +98,56 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-top">
-        <div className="sidebar-brand">
-          <Mark className="brand-mark" />
-          <span className="brand-name">BytwCode</span>
+    <aside className="flex h-full w-[256px] shrink-0 flex-col border-r border-border bg-sidebar">
+      {/* Brand */}
+      <div className="flex items-center justify-between px-3 pb-1 pt-3">
+        <div className="flex items-center gap-2">
+          <Mark className="h-5 w-5" />
+          <span className="text-[13.5px] font-semibold text-foreground">BytwCode</span>
         </div>
         <button
           type="button"
-          className="icon-btn small"
-          title={t.toggleSidebar}
+          aria-label={t.toggleSidebar}
           onClick={toggleSidebar}
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <Icon name="sidebar" size={15} />
         </button>
       </div>
 
-      <button type="button" className="new-chat" onClick={() => void newSession()}>
-        <span className="new-chat-left">
-          <Icon name="plus" size={14} strokeWidth={2.1} />
-          <span>{t.newChat}</span>
-        </span>
-        <kbd className="kbd-hint">Ctrl+N</kbd>
-      </button>
+      {/* New chat — the one loud element */}
+      <div className="px-3 pb-1 pt-2">
+        <button
+          type="button"
+          onClick={() => void newSession()}
+          className="flex h-9 w-full items-center justify-between rounded-lg bg-primary px-3 text-[13.5px] font-semibold text-primary-foreground transition-opacity hover:opacity-85"
+        >
+          <span className="flex items-center gap-2">
+            <Icon name="plus" size={14} strokeWidth={2.1} />
+            {t.newChat}
+          </span>
+          <kbd className="rounded border border-white/25 px-1 text-[10px] text-white/60">Ctrl+N</kbd>
+        </button>
+      </div>
 
+      {/* Search + starred filter */}
       {sessions.length > 0 && (
-        <div className="sidebar-search-row">
-          <div className="sidebar-search">
-            <Icon name="search" size={13} />
+        <div className="flex items-center gap-1.5 px-3 pb-2 pt-1.5">
+          <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-muted px-2.5">
+            <Icon name="search" size={13} className="shrink-0 text-muted-foreground" />
             <input
               value={search}
-              placeholder={t.searchSessions}
               onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.searchSessions}
               aria-label={t.searchSessions}
+              className="min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground placeholder:text-muted-foreground focus:outline-none"
             />
             {search && (
               <button
                 type="button"
-                className="search-clear"
-                onClick={() => setSearch("")}
                 aria-label={t.close}
+                onClick={() => setSearch("")}
+                className="shrink-0 text-muted-foreground hover:text-foreground"
               >
                 <Icon name="close" size={11} />
               </button>
@@ -159,29 +155,40 @@ export function Sidebar() {
           </div>
           <button
             type="button"
-            className={`icon-btn small star-filter${onlyStarred ? " active" : ""}`}
-            title={lang === "vi" ? "Lọc dấu sao" : "Starred only"}
+            aria-label={lang === "vi" ? "Lọc dấu sao" : "Starred only"}
             onClick={() => setOnlyStarred((v) => !v)}
+            className={cn(
+              "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors",
+              onlyStarred ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
           >
             <Icon name="star" size={14} filled={onlyStarred} />
           </button>
         </div>
       )}
 
-      <div className="session-list">
+      {/* Sessions */}
+      <ScrollArea className="min-h-0 flex-1 px-2">
         {grouped.map((g) => (
-          <div className="session-group" key={g.key}>
-            <div className="session-group-label">{g.label}</div>
+          <div key={g.key} className="mb-1">
+            <div className="px-2 pb-1 pt-3 text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
+              {g.label}
+            </div>
             {g.items.map((s) => {
               const folder = s.cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? s.cwd;
               const isEditing = editingId === s.id;
               const isStarred = starredSet.has(s.id);
               const liveStatus = sessionData[s.id]?.status;
               const isLive = liveStatus === "running" || liveStatus === "waiting_permission";
+              const isActive = s.id === activeId;
               return (
                 <div
                   key={s.id}
-                  className={`session-item${s.id === activeId ? " active" : ""}${isStarred ? " starred" : ""}${s.hidden ? " hidden-session" : ""}`}
+                  className={cn(
+                    "group relative flex min-h-[36px] cursor-pointer items-center rounded-lg px-2.5 py-1.5 transition-colors",
+                    isActive ? "bg-foreground/10" : "hover:bg-foreground/5",
+                    s.hidden && "opacity-55",
+                  )}
                   onClick={() => {
                     if (!isEditing) void selectSession(s.id);
                   }}
@@ -193,8 +200,8 @@ export function Sidebar() {
                 >
                   {isEditing ? (
                     <input
-                      ref={editInputRef}
-                      className="session-rename-input"
+                      ref={editInputRef as unknown as React.Ref<HTMLInputElement>}
+                      className="w-full rounded border border-border bg-background px-1.5 py-0.5 text-[13px] text-foreground focus:outline-none"
                       value={editTitle}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => setEditTitle(e.target.value)}
@@ -206,28 +213,30 @@ export function Sidebar() {
                     />
                   ) : (
                     <>
-                      <div className="session-title" title={s.title}>
-                        {isLive && (
-                          <span
-                            className={`session-live-dot${liveStatus === "waiting_permission" ? " waiting" : ""}`}
-                            title={liveStatus === "waiting_permission" ? t.waitingApproval : t.running}
-                          />
-                        )}
-                        {isStarred && (
-                          <span className="inline-star" aria-hidden="true">
-                            <Icon name="star" size={11} filled />
-                          </span>
-                        )}
-                        <span>{s.title}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          {isLive && (
+                            <span
+                              className={cn(
+                                "h-1.5 w-1.5 shrink-0 rounded-full",
+                                liveStatus === "waiting_permission" ? "bg-warning animate-pulse" : "bg-success animate-pulse",
+                              )}
+                              title={liveStatus === "waiting_permission" ? t.waitingApproval : t.running}
+                            />
+                          )}
+                          {isStarred && <Icon name="star" size={11} filled className="shrink-0 text-muted-foreground" />}
+                          <span className="truncate text-[13px] text-foreground">{s.title}</span>
+                        </div>
+                        <div className="flex items-center gap-1 text-[11px] text-muted-foreground" title={s.cwd}>
+                          <Icon name="folder" size={10} />
+                          <span className="truncate">{folder}</span>
+                        </div>
                       </div>
-                      <div className="session-sub" title={s.cwd}>
-                        <Icon name="folder" size={11} /> <span>{folder}</span>
-                      </div>
-                      <div className="session-actions">
+                      <div className="absolute right-2 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
                         <button
                           type="button"
-                          className={`session-act-btn session-star${isStarred ? " on" : ""}`}
-                          title={isStarred ? (lang === "vi" ? "Bỏ dấu sao" : "Unstar") : (lang === "vi" ? "Gắn dấu sao" : "Star")}
+                          aria-label={isStarred ? (lang === "vi" ? "Bỏ dấu sao" : "Unstar") : lang === "vi" ? "Gắn dấu sao" : "Star"}
+                          className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                           onClick={(e) => {
                             e.stopPropagation();
                             toggleStar(s.id);
@@ -237,8 +246,8 @@ export function Sidebar() {
                         </button>
                         <button
                           type="button"
-                          className="session-act-btn"
-                          title={t.renameSession}
+                          aria-label={t.renameSession}
+                          className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                           onClick={(e) => {
                             e.stopPropagation();
                             startRename(s.id, s.title);
@@ -248,8 +257,11 @@ export function Sidebar() {
                         </button>
                         <button
                           type="button"
-                          className={`session-act-btn session-delete${confirmId === s.id ? " sure" : ""}`}
-                          title={t.deleteSession}
+                          aria-label={t.deleteSession}
+                          className={cn(
+                            "flex h-6 items-center justify-center rounded px-1 text-[10px] text-muted-foreground hover:bg-destructive/15 hover:text-destructive",
+                            confirmId === s.id && "bg-destructive/15 text-destructive",
+                          )}
                           onClick={(e) => {
                             e.stopPropagation();
                             if (confirmId === s.id) {
@@ -257,9 +269,7 @@ export function Sidebar() {
                               void removeSession(s.id);
                             } else {
                               setConfirmId(s.id);
-                              setTimeout(() => {
-                                setConfirmId((cur) => (cur === s.id ? null : cur));
-                              }, 2500);
+                              setTimeout(() => setConfirmId((cur) => (cur === s.id ? null : cur)), 2500);
                             }
                           }}
                         >
@@ -273,28 +283,51 @@ export function Sidebar() {
             })}
           </div>
         ))}
-        {grouped.length === 0 && <div className="session-empty">{t.noSessions}</div>}
-      </div>
+        {grouped.length === 0 && (
+          <div className="px-3 py-6 text-center text-[12.5px] text-muted-foreground">{t.noSessions}</div>
+        )}
+      </ScrollArea>
 
-      <div className="sidebar-footer">
-        <button type="button" className="sidebar-settings" onClick={openSettings}>
-          <Icon name="gear" size={15} /> <span>{t.settings}</span>
+      {/* Footer: settings / theme / language */}
+      <div className="flex shrink-0 items-center gap-1.5 border-t border-border p-2.5">
+        <button
+          type="button"
+          onClick={openSettings}
+          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-[12.5px] text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <Icon name="gear" size={15} /> <span className="truncate">{t.settings}</span>
         </button>
-        <button type="button" className="icon-btn small" title={t.theme} onClick={toggleTheme}>
+        <button
+          type="button"
+          aria-label={t.theme}
+          onClick={toggleTheme}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
           <Icon name={theme === "light" ? "moon" : "sun"} size={15} />
         </button>
-        <button type="button" className="lang-toggle" title={t.language} onClick={toggleLang}>
-          <span className={lang === "en" ? "on" : ""}>EN</span>
-          <span className="sep">/</span>
-          <span className={lang === "vi" ? "on" : ""}>VI</span>
+        <button
+          type="button"
+          aria-label={t.language}
+          onClick={toggleLang}
+          className="flex h-7 shrink-0 items-center rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          <span className={lang === "en" ? "font-semibold text-foreground" : ""}>EN</span>
+          <span className="px-0.5 opacity-50">/</span>
+          <span className={lang === "vi" ? "font-semibold text-foreground" : ""}>VI</span>
         </button>
       </div>
 
+      {/* Context menu */}
       {menu && (
-        <div className="ctx-menu" style={{ left: menu.x, top: menu.y }} role="menu">
+        <div
+          ref={menuRef}
+          className="fixed z-50 w-44 rounded-lg border border-border bg-popover p-1 shadow-xl"
+          style={{ left: menu.x, top: menu.y }}
+          role="menu"
+        >
           <button
             type="button"
-            className="ctx-item"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-foreground hover:bg-muted"
             onClick={() => {
               const meta = sessions.find((x) => x.id === menu.id);
               if (meta) startRename(menu.id, meta.title);
@@ -305,7 +338,7 @@ export function Sidebar() {
           </button>
           <button
             type="button"
-            className="ctx-item"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-foreground hover:bg-muted"
             onClick={() => {
               void exportSession(menu.id);
               setMenu(null);
@@ -315,14 +348,13 @@ export function Sidebar() {
           </button>
           <button
             type="button"
-            className="ctx-item"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-foreground hover:bg-muted"
             onClick={() => {
               void hideSession(menu.id, !menu.hidden);
               setMenu(null);
             }}
           >
-            <Icon name={menu.hidden ? "eye" : "eyeOff"} size={13} />{" "}
-            {menu.hidden ? t.menuUnhide : t.menuHide}
+            <Icon name="eyeOff" size={13} /> {menu.hidden ? t.menuShow : t.menuHide}
           </button>
         </div>
       )}

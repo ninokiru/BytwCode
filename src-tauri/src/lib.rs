@@ -137,6 +137,7 @@ pub fn run() {
             commands::eval_compare,
             commands::read_audit_log,
             commands::model_caps,
+            commands::task_list_for_session,
             updater::check_update,
             updater::download_and_install_update,
         ])

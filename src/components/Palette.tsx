@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { useStore, useT, nextThinkLevel } from "../store";
 
 interface PaletteItem {
@@ -110,30 +111,36 @@ export function Palette({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal palette" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 pt-[12vh]" onClick={onClose}>
+      <div
+        className="w-[520px] max-w-[95vw] overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <input
           ref={inputRef}
-          className="palette-input"
+          className="h-11 w-full border-b border-border bg-transparent px-3.5 text-[14px] text-foreground placeholder:text-muted-foreground focus:outline-none"
           placeholder={t.paletteHint}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={onKeyDown}
         />
-        <div className="palette-list">
-          {items.length === 0 && <div className="empty-hint">—</div>}
+        <div className="max-h-[420px] overflow-y-auto p-1.5">
+          {items.length === 0 && <div className="py-5 text-center text-[12.5px] text-muted-foreground">—</div>}
           {items.map((it, i) => (
             <button
               key={it.id}
-              className={`palette-item ${i === idx ? "active" : ""}`}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px]",
+                i === idx ? "bg-muted text-foreground" : "text-foreground",
+              )}
               onMouseEnter={() => setIdx(i)}
               onClick={() => {
                 it.run();
                 onClose();
               }}
             >
-              <span className="palette-label">{it.label}</span>
-              {it.hint && <span className="palette-hint">{it.hint}</span>}
+              <span className="min-w-0 flex-1 truncate">{it.label}</span>
+              {it.hint && <span className="shrink-0 text-[11px] text-muted-foreground">{it.hint}</span>}
             </button>
           ))}
         </div>

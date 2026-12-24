@@ -35,14 +35,14 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="error-fallback">
-          <div className="error-fallback-card">
+        <div className="flex h-full flex-col items-center justify-center gap-3 bg-background p-6">
+          <div className="w-[460px] max-w-[95vw] rounded-xl border border-destructive/40 bg-card p-5 shadow-xl">
             <h2>Something went wrong</h2>
-            <p className="error-fallback-msg">{this.state.message}</p>
-            {this.state.stack && <pre className="error-fallback-stack">{this.state.stack}</pre>}
+            <p className="break-words text-[13.5px] text-foreground">{this.state.message}</p>
+            {this.state.stack && <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-2.5 font-mono text-[11.5px] text-muted-foreground">{this.state.stack}</pre>}
             <button
               type="button"
-              className="primary"
+              className="mt-1 rounded-lg bg-primary px-4 py-2 text-[13px] font-medium text-primary-foreground hover:opacity-85"
               onClick={() => {
                 this.setState({ hasError: false, message: "", stack: "" });
                 window.location.reload();

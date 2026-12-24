@@ -1,18 +1,43 @@
 import { useEffect, useState } from "react";
 import { useStore, nextThinkLevel } from "./store";
-import { Sidebar } from "./components/Sidebar";
-import { TopBar } from "./components/TopBar";
-import { Chat } from "./components/Chat";
-import { PermissionModal } from "./components/PermissionModal";
-import { SettingsModal } from "./components/SettingsModal";
-import { UsageModal } from "./components/UsageModal";
-import { QuestionModal } from "./components/QuestionModal";
-import { UpdateBanner, UpdateConfirmModal } from "./components/UpdateUI"
-import { Palette } from "./components/Palette";
-import { DiffDrawer } from "./components/DiffDrawer";
-import { AgentWorkspace } from "./components/AgentWorkspace";
-import { Icon } from "./components/Icon";
-import { TerminalPanel } from "./components/TerminalPanel";
+import { Sidebar } from "@/components/Sidebar";
+import { TopBar } from "@/components/TopBar";
+import { Chat } from "@/components/Chat";
+import { PermissionModal } from "@/components/PermissionModal";
+import { SettingsModal } from "@/components/settings/SettingsModal";
+import { UsageModal } from "@/components/UsageModal";
+import { QuestionModal } from "@/components/QuestionModal";
+import { UpdateBanner, UpdateConfirmModal } from "@/components/UpdateUI";
+import { Palette } from "@/components/Palette";
+import { WorkspacePanel } from "@/components/WorkspacePanel";
+import { Icon } from "@/components/Icon";
+import { TerminalPanel } from "@/components/TerminalPanel";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { useT } from "@/store";
+
+/** Terminal opens as a bottom drawer — never takes over the whole app. */
+function TerminalDrawer() {
+  const activeId = useStore((s) => s.activeId);
+  const cwd = useStore((s) => (activeId ? s.data[activeId]?.session.cwd : null));
+  const toggleTerminal = useStore((s) => s.toggleTerminal);
+  const t = useT();
+  return (
+    <div className="h-[240px] shrink-0 border-t border-border bg-[#0e1014]">
+      <div className="flex h-8 items-center justify-between border-b border-white/10 px-2.5">
+        <span className="text-[11.5px] font-medium uppercase tracking-wider text-zinc-400">Terminal</span>
+        <button
+          type="button"
+          aria-label={t.close}
+          onClick={toggleTerminal}
+          className="text-zinc-400 hover:text-zinc-100"
+        >
+          <Icon name="close" size={13} />
+        </button>
+      </div>
+      <TerminalPanel cwd={cwd} onClose={toggleTerminal} />
+    </div>
+  );
+}
 
 export default function App() {
   const init = useStore((s) => s.init);
@@ -25,19 +50,18 @@ export default function App() {
   const fontScale = useStore((s) => s.fontScale);
   const reducedMotion = useStore((s) => s.reducedMotion);
   const usageOpen = useStore((s) => s.usageOpen);
-  const sidebarOpen = useStore((s) => s.sidebarOpen);
-  const toggleSidebar = useStore((s) => s.toggleSidebar);
   const thinkLevel = useStore((s) => s.thinkLevel);
   const setThinkLevel = useStore((s) => s.setThinkLevel);
   const newSession = useStore((s) => s.newSession);
   const terminalOpen = useStore((s) => s.terminalOpen);
   const toggleTerminal = useStore((s) => s.toggleTerminal);
-  const activeSession = useStore((s) => (s.activeId ? s.data[s.activeId]?.session : undefined));
   const openSettings = useStore((s) => s.openSettings);
+  const t = useT();
+
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [rightPanel, setRightPanel] = useState<"none" | "diff" | "workspace">("none");
   const [panelWidth, setPanelWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem("bytw_right_panel_w") || "340");
+    const saved = Number(localStorage.getItem("bytw.right_panel_w") || "340");
     return Number.isFinite(saved) ? Math.min(680, Math.max(260, saved)) : 340;
   });
 
@@ -53,7 +77,7 @@ export default function App() {
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
-      localStorage.setItem("bytw_right_panel_w", String(latest));
+      localStorage.setItem("bytw.right_panel_w", String(latest));
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
@@ -67,23 +91,22 @@ export default function App() {
   }, [init, cleanup]);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
+    // index.css keys the whole palette off the `.dark` class.
+    document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
 
+  // Font scale → root font-size (rem-driven utilities scale with it).
   useEffect(() => {
-    document.documentElement.setAttribute("data-font", fontScale);
+    const px = fontScale === "compact" ? "13px" : fontScale === "comfort" ? "15.5px" : "14px";
+    document.documentElement.style.fontSize = px;
   }, [fontScale]);
-
-  useEffect(() => {
-    const active = thinkLevel !== "default" && thinkLevel !== "none";
-    document.documentElement.setAttribute("data-think-max", active ? "on" : "off");
-  }, [thinkLevel]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-reduced-motion", reducedMotion ? "on" : "off");
   }, [reducedMotion]);
 
-  // Global keyboard shortcuts: Ctrl+K palette, Ctrl+B sidebar, Ctrl+Shift+T Think Max, Ctrl+N new chat, Ctrl+, settings.
+  // Global shortcuts: Ctrl+K palette · Ctrl+B sidebar · Ctrl+Shift+T think ·
+  // Ctrl+N new chat · Ctrl+, settings · Ctrl+` terminal · Ctrl+Shift+D diff.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -93,7 +116,7 @@ export default function App() {
         setPaletteOpen((v) => !v);
       } else if (mod && k === "b") {
         e.preventDefault();
-        toggleSidebar();
+        useStore.getState().toggleSidebar();
       } else if (mod && e.shiftKey && k === "t") {
         e.preventDefault();
         setThinkLevel(nextThinkLevel(thinkLevel));
@@ -103,74 +126,74 @@ export default function App() {
       } else if (mod && e.key === ",") {
         e.preventDefault();
         openSettings();
+      } else if (mod && k === "`") {
+        e.preventDefault();
+        toggleTerminal();
+      } else if (mod && e.shiftKey && k === "d") {
+        e.preventDefault();
+        setRightPanel((p) => (p === "diff" ? "none" : "diff"));
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleSidebar, thinkLevel, setThinkLevel, newSession, openSettings]);
+  }, [thinkLevel, setThinkLevel, newSession, openSettings, toggleTerminal]);
 
   return (
-    <div className={`app${sidebarOpen ? "" : " sidebar-collapsed"}${thinkLevel !== "default" && thinkLevel !== "none" ? " think-max-active" : ""}`}>
-      <Sidebar />
-      {sidebarOpen && <div className="sidebar-backdrop" onClick={toggleSidebar} />}
-      <div className="main">
-        <TopBar
-          onOpenPalette={() => setPaletteOpen(true)}
-          diffOpen={rightPanel === "diff"}
-          onToggleDiff={() => setRightPanel((p) => (p === "diff" ? "none" : "diff"))}
-          workspaceOpen={rightPanel === "workspace"}
-          onToggleWorkspace={() => setRightPanel((p) => (p === "workspace" ? "none" : "workspace"))}
-          terminalOpen={terminalOpen}
-          onToggleTerminal={toggleTerminal}
-        />
-        <UpdateBanner />
-      <UpdateConfirmModal />
-        <div className="chat-column">
-          <Chat />
-          {terminalOpen && (
-            <TerminalPanel cwd={activeSession?.cwd ?? null} onClose={toggleTerminal} />
-          )}
-        </div>
-      </div>
-      {rightPanel !== "none" && (
-        <div
-          className="right-panel-shell"
-          style={{ width: `${panelWidth}px` }}
-        >
-          <div
-            className="panel-resizer"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize panel"
-            onMouseDown={startResize}
+    <TooltipProvider delayDuration={350}>
+      <div className="flex h-full w-full overflow-hidden">
+        <Sidebar />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar
+            onOpenPalette={() => setPaletteOpen(true)}
+            diffOpen={rightPanel === "diff"}
+            onToggleDiff={() => setRightPanel((p) => (p === "diff" ? "none" : "diff"))}
+            terminalOpen={terminalOpen}
+            onToggleTerminal={toggleTerminal}
           />
-          {rightPanel === "diff" && <DiffDrawer onClose={() => setRightPanel("none")} />}
-          {rightPanel === "workspace" && (
-            <AgentWorkspace
-              onClose={() => setRightPanel("none")}
-              onOpenDiff={() => setRightPanel("diff")}
+          <UpdateBanner />
+          <UpdateConfirmModal />
+          <div className="flex min-h-0 flex-1 flex-col">
+            <Chat />
+            {terminalOpen && <TerminalDrawer />}
+          </div>
+        </div>
+        {rightPanel !== "none" && (
+          <div className="flex h-full shrink-0 border-l border-border" style={{ width: `${panelWidth}px` }}>
+            <div
+              className="h-full w-1 cursor-col-resize bg-transparent transition-colors hover:bg-border"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={t.resizePanel}
+              onMouseDown={startResize}
             />
-          )}
-        </div>
-      )}
-      {permissionReq && <PermissionModal />}
-      {settingsOpen && <SettingsModal />}
-      {usageOpen && <UsageModal />}
-      {questionReq && <QuestionModal />}
-      {paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
-      {lastError && (
-        <div className="toast error" role="alert">
-          <Icon name="warn" size={15} />
-          <span>{lastError}</span>
-          <button
-            type="button"
-            className="toast-action"
-            onClick={openSettings}
-          >
-            <Icon name="bug" size={13} />
-          </button>
-        </div>
-      )}
-    </div>
+            <div className="flex min-w-0 flex-1 flex-col bg-card">
+              <WorkspacePanel
+                onClose={() => setRightPanel("none")}
+                defaultTab={rightPanel === "diff" ? "diff" : "files"}
+              />
+            </div>
+          </div>
+        )}
+        {permissionReq && <PermissionModal />}
+        {settingsOpen && <SettingsModal />}
+        {usageOpen && <UsageModal />}
+        {questionReq && <QuestionModal />}
+        {paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
+        {lastError && (
+          <div className="fixed bottom-4 right-4 z-50 flex max-w-[420px] items-start gap-2 rounded-lg border border-destructive/40 bg-card px-3 py-2.5 shadow-xl">
+            <Icon name="warn" size={15} className="mt-0.5 shrink-0 text-destructive" />
+            <span className="min-w-0 flex-1 break-words text-[13px] text-foreground">{lastError}</span>
+            <button
+              type="button"
+              aria-label={t.close}
+              onClick={() => useStore.setState({ lastError: undefined })}
+              className="shrink-0 text-muted-foreground hover:text-foreground"
+            >
+              <Icon name="close" size={13} />
+            </button>
+          </div>
+        )}
+      </div>
+    </TooltipProvider>
   );
 }

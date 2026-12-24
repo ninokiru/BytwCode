@@ -62,6 +62,17 @@ All notable changes to **BytwCode** — latest first.
   52-icon set is redrawn on a consistent 24px grid; provider presets are
   popular-first with a search box and a "show more" expander; settings tabs
   are fully bilingual and the modal gets a modern card-based refresh.
+- **UI rebuild on Tailwind CSS v4 + shadcn/ui + AI Elements** — styles.css
+  (5,665 lines, 3 conflicting dark blocks) deleted; single token source in
+  index.css with prefers-reduced-motion; 15 shadcn/ui primitives in
+  components/ui; AI Elements (message, prompt-input, model-selector,
+  reasoning, chain-of-thought, tool, confirmation, checkpoint, context,
+  code-block); Chat split into Composer.tsx + RestoreToTurnModal.tsx;
+  DiffDrawer+AgentWorkspace merged into a tabbed WorkspacePanel (Diff with
+  unstaged/staged, Files, Agents with restore confirmation, localhost-only
+  Preview); Settings moved to settings/ with a ProvidersTab (command
+  popover for 100+ presets, capability switches); task_list_for_session
+  command; i18n consolidation and localStorage bytw.* prefix.
 - **Updater channel fix** — update checks now locate the manifest through
   the GitHub releases API (releases/latest 404s because every build is a
   prerelease on the beta channel), so auto-update actually resolves.

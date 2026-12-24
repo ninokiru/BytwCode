@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+/* ── Design tokens — the single source for Light & Dark ─────────────────
+   Neutral/zinc palette (Ollama / v0 / new-ChatGPT style). Every component
+   reads var(--*) — no component-level colors. */
+:root {
+  --background: #ffffff;
+  --foreground: #0b0b0d;
+  --muted: #f4f4f5;
+  --muted-foreground: #6b6b74;
+  --card: #ffffff;
+  --card-foreground: #0b0b0d;
+  --popover: #ffffff;
+  --popover-foreground: #0b0b0d;
+  --border: #e5e5ea;
+  --input: #e9e9ee;
+  --ring: rgba(11, 11, 13, 0.14);
+  --primary: #17171a;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #17171a;
+  --accent: #f4f4f5;
+  --accent-foreground: #17171a;
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --success: #16a34a;
+  --success-soft: rgba(22, 163, 74, 0.1);
+  --warning: #d97706;
+  --diff-add: rgba(22, 163, 74, 0.12);
+  --diff-add-fg: #15803d;
+  --diff-del: rgba(220, 38, 38, 0.1);
+  --diff-del-fg: #b91c1c;
+  --sidebar: #f6f6f7;
+  --radius: 8px;
+}
+
+.dark {
+  --background: #18181b;
+  --foreground: #f2f2f3;
+  --muted: #232327;
+  --muted-foreground: #a1a1ab;
+  --card: #1f1f23;
+  --card-foreground: #f2f2f3;
+  --popover: #232328;
+  --popover-foreground: #f2f2f3;
+  --border: #303036;
+  --input: #2b2b31;
+  --ring: rgba(255, 255, 255, 0.16);
+  --primary: #f2f2f3;
+  --primary-foreground: #17171a;
+  --secondary: #26262b;
+  --secondary-foreground: #f2f2f3;
+  --accent: #26262b;
+  --accent-foreground: #f2f2f3;
+  --destructive: #ef4444;
+  --destructive-foreground: #ffffff;
+  --success: #22c55e;
+  --success-soft: rgba(34, 197, 94, 0.14);
+  --warning: #f59e0b;
+  --diff-add: rgba(34, 197, 94, 0.14);
+  --diff-add-fg: #4ade80;
+  --diff-del: rgba(239, 68, 68, 0.13);
+  --diff-del-fg: #f87171;
+  --sidebar: #1c1c20;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-diff-add: var(--diff-add);
+  --color-diff-add-fg: var(--diff-add-fg);
+  --color-diff-del: var(--diff-del);
+  --color-diff-del-fg: var(--diff-del-fg);
+  --color-sidebar: var(--sidebar);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system,
+    BlinkMacSystemFont, "Inter", "Roboto", sans-serif;
+  --font-mono: "JetBrains Mono", "Geist Mono", "Fira Code", ui-monospace,
+    SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  /* Monospace ONLY inside code blocks, diffs and the real terminal. */
+  code,
+  pre,
+  kbd {
+    font-family: var(--font-mono);
+  }
+  button,
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+  }
+  ::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--foreground) 18%, transparent);
+    border-radius: 99px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Font scale (S/M/L from Settings → General) */
+html[data-font="compact"] {
+  font-size: 13px;
+}
+html[data-font="comfort"] {
+  font-size: 15.5px;
+}
+html[data-font="normal"] {
+  font-size: 14px;
+}

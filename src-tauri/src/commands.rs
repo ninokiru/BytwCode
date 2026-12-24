@@ -1482,3 +1482,22 @@ pub async fn read_audit_log(app: AppHandle, limit: Option<u32>) -> Result<Vec<St
 pub async fn model_caps(app: AppHandle, model: String) -> Result<crate::capabilities::ModelCaps, String> {
     Ok(crate::capabilities::resolve(&app, &model))
 }
+
+/// Orchestrated background tasks for one session (Agents tab in the
+/// workspace panel). Returns the same JSON shape as the task_list tool.
+#[tauri::command]
+pub async fn task_list_for_session(
+    state: S<'_>,
+    session_id: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    Ok(crate::orchestrator::list(&state.orchestrator, &session_id)
+        .into_iter()
+        .map(|(id, task)| {
+            let mut v = crate::orchestrator::result_json(&task);
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("id".to_string(), serde_json::json!(id));
+            }
+            v
+        })
+        .collect())
+}

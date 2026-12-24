@@ -10,7 +10,7 @@ export interface DiagnosticEntry {
 }
 
 const MAX_LOGS = 80;
-const STORAGE_KEY = "bytw.diagnostics";
+const STORAGE_KEY = "bytw.diagnostics";;
 
 type Listener = (entries: DiagnosticEntry[]) => void;
 

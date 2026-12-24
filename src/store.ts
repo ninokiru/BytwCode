@@ -125,6 +125,11 @@ export interface SessionData {
   stream: StreamState | null;
   /** Latest per-step context usage snapshot (see agent://context-diagnostics). */
   contextDiag?: ContextDiagnostics | null;
+  /** Orchestrated background tasks, populated from agent://task-progress. */
+  tasks?: Record<
+    string,
+    { status: string; description: string; subagent_type: string; depends_on: string[]; attempts: number; result?: string }
+  >;
 }
 
 interface Store {
